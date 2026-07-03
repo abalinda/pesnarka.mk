@@ -1,0 +1,8 @@
+# macOS
+.DS_Store
+
+# Local editor / assistant config
+.claude/
+
+# Build/run logs
+download_progress.log

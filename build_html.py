@@ -1,0 +1,168 @@
+#!/usr/bin/env python3
+import json, os
+
+songs = json.load(open("index.json"))
+# flag songs whose PDF is missing on disk (404 at source)
+have = set(os.listdir("pdf")) if os.path.isdir("pdf") else set()
+missing = 0
+for s in songs:
+    if s["f"] not in have:
+        s["m"] = 1
+        missing += 1
+# sort by Cyrillic title for stable browsing
+songs.sort(key=lambda e: e["t"].lower())
+data = json.dumps(songs, ensure_ascii=False, separators=(",", ":"))
+print("missing pdfs flagged:", missing)
+
+HTML = r"""<!DOCTYPE html>
+<html lang="mk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Македонски народни песни со ноти — пребарување</title>
+<style>
+  :root{
+    --bg:#faf8f4; --card:#ffffff; --ink:#1d2433; --muted:#7a8395;
+    --line:#e7e3da; --accent:#c4332b; --accent2:#d8a008; --hover:#fbf3ef;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+    line-height:1.45;}
+  header{padding:26px 20px 14px;text-align:center;border-bottom:3px solid var(--accent);
+    background:linear-gradient(#fff,#fdfbf7);}
+  h1{margin:0 0 4px;font-size:24px;font-weight:700;}
+  .sub{color:var(--muted);font-size:13px;}
+  .wrap{max-width:880px;margin:0 auto;padding:0 16px 60px;}
+  .searchbar{position:sticky;top:0;z-index:5;background:var(--bg);padding:16px 0 10px;}
+  .ipt{display:flex;gap:8px;align-items:center;background:var(--card);border:2px solid var(--line);
+    border-radius:12px;padding:10px 14px;box-shadow:0 2px 10px rgba(0,0,0,.04);}
+  .ipt:focus-within{border-color:var(--accent2);}
+  .ipt svg{flex:0 0 auto;opacity:.5}
+  #q{flex:1;border:0;outline:0;font-size:18px;background:transparent;color:var(--ink);}
+  #clear{border:0;background:transparent;font-size:20px;color:var(--muted);cursor:pointer;display:none;padding:0 4px;}
+  .meta{display:flex;justify-content:space-between;align-items:center;font-size:13px;color:var(--muted);margin:6px 2px 2px;}
+  .hint{font-size:12.5px;color:var(--muted);margin:2px 2px 0;}
+  ul#list{list-style:none;margin:10px 0 0;padding:0;}
+  li.row{display:flex;align-items:center;gap:12px;background:var(--card);border:1px solid var(--line);
+    border-radius:10px;padding:10px 14px;margin-bottom:8px;transition:background .12s,border-color .12s;}
+  li.row:hover{background:var(--hover);border-color:#e0cfc0;}
+  .num{flex:0 0 auto;font-variant-numeric:tabular-nums;color:var(--muted);font-size:12px;min-width:42px;}
+  .txt{flex:1;min-width:0;}
+  .cyr{font-size:16.5px;font-weight:600;}
+  .lat{font-size:12.5px;color:var(--muted);margin-top:1px;}
+  .cyr mark,.lat mark{background:#ffe9a8;color:inherit;border-radius:3px;padding:0 1px;}
+  a.open{flex:0 0 auto;text-decoration:none;font-size:13px;font-weight:600;color:#fff;background:var(--accent);
+    padding:7px 12px;border-radius:8px;white-space:nowrap;}
+  a.open:hover{background:#a82a23;}
+  .open.na{background:#eee;color:#aab;cursor:default;font-weight:500;}
+  .empty{text-align:center;color:var(--muted);padding:50px 10px;font-size:15px;}
+  footer{text-align:center;color:var(--muted);font-size:11.5px;padding:24px 10px 0;}
+  footer a{color:var(--muted);}
+  @media(max-width:520px){.num{display:none}.cyr{font-size:15px}h1{font-size:19px}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Македонски народни песни со ноти</h1>
+  <div class="sub">Macedonian folk songs with sheet music · <span id="total"></span> songs</div>
+</header>
+<div class="wrap">
+  <div class="searchbar">
+    <div class="ipt">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+      <input id="q" type="search" autocomplete="off" autofocus
+        placeholder="Пребарувај на кирилица или латиница…  /  Search in Cyrillic or Latin…">
+      <button id="clear" title="Clear">×</button>
+    </div>
+    <div class="meta"><span id="count"></span><span class="hint">Try: <i>jovano</i> · <i>Јовано</i> · <i>ovcar</i> · <i>oro</i></span></div>
+  </div>
+  <ul id="list"></ul>
+  <div id="empty" class="empty" hidden>Нема резултати · No matches</div>
+</div>
+<footer>
+  Lyrics &amp; sheet music © <a href="https://www.pelister.org" target="_blank" rel="noopener">George Goce Mitrevski</a>, pelister.org.
+  PDFs in <code>./pdf/</code>. Search works offline in both scripts.
+</footer>
+
+<script>
+const SONGS = __DATA__;
+const PDFDIR = "pdf/";
+
+// Fold both scripts + spelling variants into one ASCII key for tolerant matching.
+const CMAP = {'а':'a','б':'b','в':'v','г':'g','д':'d','ѓ':'g','е':'e','ж':'z','з':'z','ѕ':'z',
+'и':'i','ј':'j','к':'k','л':'l','љ':'l','м':'m','н':'n','њ':'n','о':'o','п':'p','р':'r',
+'с':'s','т':'t','ќ':'k','у':'u','ф':'f','х':'h','ц':'c','ч':'c','џ':'z','ш':'s','ѐ':'e','ѝ':'i'};
+function canon(s){
+  s = (s||"").toLowerCase();
+  let o = "";
+  for(const ch of s) o += (CMAP[ch] !== undefined ? CMAP[ch] : ch);
+  o = o.normalize("NFKD").replace(/[̀-ͯ]/g,"");      // strip ž š č ǵ ḱ accents
+  o = o.replace(/dzh/g,"z").replace(/dz/g,"z").replace(/dj/g,"z")
+       .replace(/zh/g,"z").replace(/sh/g,"s").replace(/ch/g,"c")
+       .replace(/gj/g,"g").replace(/kj/g,"k").replace(/lj/g,"l").replace(/nj/g,"n");
+  return o.replace(/[^a-z0-9]/g,"");
+}
+
+// precompute search keys
+SONGS.forEach(s => { s.k = canon(s.t) + " " + canon(s.l); });
+
+const listEl  = document.getElementById("list");
+const countEl = document.getElementById("count");
+const emptyEl = document.getElementById("empty");
+const qEl     = document.getElementById("q");
+const clearEl = document.getElementById("clear");
+document.getElementById("total").textContent = SONGS.length;
+
+function esc(t){return t.replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));}
+// light literal highlight of the raw query if it appears as typed
+function hi(text, raw){
+  const t = esc(text);
+  if(!raw) return t;
+  try{
+    const re = new RegExp("("+raw.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")+")","ig");
+    return t.replace(re,"<mark>$1</mark>");
+  }catch(e){ return t; }
+}
+
+function render(rows, raw){
+  if(!rows.length){ listEl.innerHTML=""; emptyEl.hidden=false; return; }
+  emptyEl.hidden=true;
+  const frag = rows.map((s,i)=>
+    `<li class="row">
+       <span class="num">${i+1}</span>
+       <div class="txt">
+         <div class="cyr">${hi(s.t,raw)}</div>
+         <div class="lat">${hi(s.l,raw)}</div>
+       </div>
+       ${s.m ? '<span class="open na" title="PDF not available at source">нема</span>' : `<a class="open" href="${PDFDIR}${s.f}" target="_blank" rel="noopener">Ноти ↗</a>`}
+     </li>`).join("");
+  listEl.innerHTML = frag;
+}
+
+function run(){
+  const raw = qEl.value.trim();
+  clearEl.style.display = raw ? "block" : "none";
+  const key = canon(raw);
+  let rows;
+  if(!key){ rows = SONGS; }
+  else {
+    const terms = key.split(/\s+/).filter(Boolean);
+    rows = SONGS.filter(s => terms.every(t => s.k.includes(t)));
+  }
+  countEl.textContent = raw ? (rows.length + " of " + SONGS.length) : SONGS.length + " songs";
+  render(rows, raw);
+}
+
+qEl.addEventListener("input", run);
+clearEl.addEventListener("click", ()=>{ qEl.value=""; run(); qEl.focus(); });
+qEl.addEventListener("keydown", e=>{ if(e.key==="Escape"){ qEl.value=""; run(); }});
+run();
+</script>
+</body>
+</html>
+"""
+
+out = HTML.replace("__DATA__", data)
+open("index.html", "w", encoding="utf-8").write(out)
+print("wrote index.html  (", len(out), "bytes,", len(songs), "songs )")
