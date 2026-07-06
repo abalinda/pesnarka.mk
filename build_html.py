@@ -1,15 +1,31 @@
 #!/usr/bin/env python3
-import json, os
+import json
+import os
+from pathlib import Path
 
-songs = json.load(open("index.json"))
-# flag songs whose PDF is missing on disk (404 at source)
-have = set(os.listdir("pdf")) if os.path.isdir("pdf") else set()
+ROOT = Path(__file__).resolve().parent
+CONFIG_PATH = ROOT / "site.config.json"
+
+def load_config():
+    cfg = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+    pdf_base = cfg.get("pdfBaseUrl", "pdf/").rstrip("/") + "/"
+    api_base = cfg.get("apiBaseUrl", "").rstrip("/")
+    turnstile_site_key = cfg.get("turnstileSiteKey", "")
+    return pdf_base, api_base, turnstile_site_key
+
+pdf_base, api_base, turnstile_site_key = load_config()
+
+songs = json.load(open(ROOT / "index.json", encoding="utf-8"))
+# flag songs whose PDF is missing (m=1 in source, or absent from local pdf/ during migration)
+have = set(os.listdir(ROOT / "pdf")) if (ROOT / "pdf").is_dir() else None
 missing = 0
 for s in songs:
-    if s["f"] not in have:
+    if s.get("m"):
+        missing += 1
+    elif have is not None and s["f"] not in have:
         s["m"] = 1
         missing += 1
-# sort by Cyrillic title for stable browsing
+
 songs.sort(key=lambda e: e["t"].lower())
 data = json.dumps(songs, ensure_ascii=False, separators=(",", ":"))
 print("missing pdfs flagged:", missing)
@@ -33,6 +49,9 @@ HTML = r"""<!DOCTYPE html>
     background:linear-gradient(#fff,#fdfbf7);}
   h1{margin:0 0 4px;font-size:24px;font-weight:700;}
   .sub{color:var(--muted);font-size:13px;}
+  .toplinks{margin-top:10px;font-size:13px;}
+  .toplinks a{color:var(--accent);font-weight:600;text-decoration:none;}
+  .toplinks a:hover{text-decoration:underline;}
   .wrap{max-width:880px;margin:0 auto;padding:0 16px 60px;}
   .searchbar{position:sticky;top:0;z-index:5;background:var(--bg);padding:16px 0 10px;}
   .ipt{display:flex;gap:8px;align-items:center;background:var(--card);border:2px solid var(--line);
@@ -66,6 +85,7 @@ HTML = r"""<!DOCTYPE html>
 <header>
   <h1>Македонски народни песни со ноти</h1>
   <div class="sub">Macedonian folk songs with sheet music · <span id="total"></span> songs</div>
+  <div class="toplinks"><a href="add.html">Додади песна / Add a song</a></div>
 </header>
 <div class="wrap">
   <div class="searchbar">
@@ -82,14 +102,13 @@ HTML = r"""<!DOCTYPE html>
 </div>
 <footer>
   Lyrics &amp; sheet music © <a href="https://www.pelister.org" target="_blank" rel="noopener">George Goce Mitrevski</a>, pelister.org.
-  PDFs in <code>./pdf/</code>. Search works offline in both scripts.
+  Sheet music hosted on Cloudflare R2. Search works offline in both scripts.
 </footer>
 
 <script>
 const SONGS = __DATA__;
-const PDFDIR = "pdf/";
+const PDFDIR = "__PDFDIR__";
 
-// Fold both scripts + spelling variants into one ASCII key for tolerant matching.
 const CMAP = {'а':'a','б':'b','в':'v','г':'g','д':'d','ѓ':'g','е':'e','ж':'z','з':'z','ѕ':'z',
 'и':'i','ј':'j','к':'k','л':'l','љ':'l','м':'m','н':'n','њ':'n','о':'o','п':'p','р':'r',
 'с':'s','т':'t','ќ':'k','у':'u','ф':'f','х':'h','ц':'c','ч':'c','џ':'z','ш':'s','ѐ':'e','ѝ':'i'};
@@ -97,14 +116,13 @@ function canon(s){
   s = (s||"").toLowerCase();
   let o = "";
   for(const ch of s) o += (CMAP[ch] !== undefined ? CMAP[ch] : ch);
-  o = o.normalize("NFKD").replace(/[̀-ͯ]/g,"");      // strip ž š č ǵ ḱ accents
+  o = o.normalize("NFKD").replace(/[̀-ͯ]/g,"");
   o = o.replace(/dzh/g,"z").replace(/dz/g,"z").replace(/dj/g,"z")
        .replace(/zh/g,"z").replace(/sh/g,"s").replace(/ch/g,"c")
        .replace(/gj/g,"g").replace(/kj/g,"k").replace(/lj/g,"l").replace(/nj/g,"n");
   return o.replace(/[^a-z0-9]/g,"");
 }
 
-// precompute search keys
 SONGS.forEach(s => { s.k = canon(s.t) + " " + canon(s.l); });
 
 const listEl  = document.getElementById("list");
@@ -115,7 +133,6 @@ const clearEl = document.getElementById("clear");
 document.getElementById("total").textContent = SONGS.length;
 
 function esc(t){return t.replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));}
-// light literal highlight of the raw query if it appears as typed
 function hi(text, raw){
   const t = esc(text);
   if(!raw) return t;
@@ -135,7 +152,7 @@ function render(rows, raw){
          <div class="cyr">${hi(s.t,raw)}</div>
          <div class="lat">${hi(s.l,raw)}</div>
        </div>
-       ${s.m ? '<span class="open na" title="PDF not available at source">нема</span>' : `<a class="open" href="${PDFDIR}${s.f}" target="_blank" rel="noopener">Ноти ↗</a>`}
+       ${s.m ? '<span class="open na" title="PDF not available">нема</span>' : `<a class="open" href="${PDFDIR}${s.f}" target="_blank" rel="noopener">Ноти ↗</a>`}
      </li>`).join("");
   listEl.innerHTML = frag;
 }
@@ -163,6 +180,12 @@ run();
 </html>
 """
 
-out = HTML.replace("__DATA__", data)
-open("index.html", "w", encoding="utf-8").write(out)
+out = HTML.replace("__DATA__", data).replace("__PDFDIR__", pdf_base.replace("\\", "\\\\").replace('"', '\\"'))
+(ROOT / "index.html").write_text(out, encoding="utf-8")
 print("wrote index.html  (", len(out), "bytes,", len(songs), "songs )")
+print("pdf base:", pdf_base)
+
+add_tpl = (ROOT / "add.html.template").read_text(encoding="utf-8")
+add_out = add_tpl.replace("__API_BASE__", api_base).replace("__TURNSTILE_SITE_KEY__", turnstile_site_key)
+(ROOT / "add.html").write_text(add_out, encoding="utf-8")
+print("wrote add.html")

@@ -1,0 +1,29 @@
+name = "pesnimk-api"
+main = "src/index.ts"
+compatibility_date = "2024-09-23"
+
+# Create the bucket first:
+#   wrangler r2 bucket create pesnimk-pdfs
+# Enable public access (R2 dashboard → bucket → Settings → Public access)
+# Then set PDF_PUBLIC_BASE below to your public URL, e.g. https://pub-xxxx.r2.dev/public/
+
+[[r2_buckets]]
+binding = "BUCKET"
+bucket_name = "pesnimk-pdfs"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "pesnimk-songs"
+database_id = "eef37e2d-0642-4765-aaed-c26e8041cd67"
+
+[vars]
+PDF_PUBLIC_BASE = "https://pub-42902c253678418b968509c27e769951.r2.dev/public/"
+ALLOWED_ORIGINS = "https://abalinda.github.io,https://pesnarka.mk,http://localhost:8787,http://127.0.0.1:8787"
+
+# Publish to workers.dev
+workers_dev = true
+
+# Secrets must NOT go here — use:
+#   wrangler secret put TURNSTILE_SECRET_KEY
+#   wrangler secret put ADMIN_SECRET
+# Local dev: worker/.dev.vars (gitignored)

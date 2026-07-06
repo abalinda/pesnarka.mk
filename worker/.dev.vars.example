@@ -1,0 +1,3 @@
+# Example local Worker secrets (copy to .dev.vars, never commit)
+TURNSTILE_SECRET_KEY=your_turnstile_secret_key_here
+ADMIN_SECRET=your_admin_secret_here

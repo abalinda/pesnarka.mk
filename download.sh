@@ -1,5 +1,7 @@
 #!/bin/bash
-# Resumable parallel download of all song PDFs.
+# Resumable parallel download of song PDFs from pelister.org.
+# Use this to bootstrap a local pdf/ folder before uploading to R2:
+#   bash download.sh && bash scripts/upload_pdfs.sh
 cd "$(dirname "$0")"
 mkdir -p pdf
 BASE="https://www.pelister.org/folklore/songs/pdf"
@@ -7,7 +9,6 @@ BASE="https://www.pelister.org/folklore/songs/pdf"
 download_one() {
   f="$1"
   out="pdf/$f"
-  # skip if already a valid non-empty PDF
   if [ -s "$out" ] && head -c4 "$out" | grep -q '%PDF'; then
     return 0
   fi
@@ -23,3 +24,4 @@ export BASE
 
 cat pdf_list.txt | xargs -P 10 -I{} bash -c 'download_one "$@"' _ {} > download_progress.log 2>&1
 echo "DONE $(grep -c '^OK' download_progress.log) ok, $(grep -c '^FAIL' download_progress.log) failed" >> download_progress.log
+echo "Upload to R2 when ready: bash scripts/upload_pdfs.sh"
