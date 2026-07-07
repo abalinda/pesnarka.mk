@@ -1,0 +1,43 @@
+name: Sync songs from API
+
+on:
+  schedule:
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch approved songs
+        env:
+          SONGS_API_URL: ${{ secrets.SONGS_API_URL }}
+        run: |
+          if [ -z "$SONGS_API_URL" ]; then
+            echo "SONGS_API_URL secret is not set; skipping fetch."
+            exit 0
+          fi
+          curl -fsSL "${SONGS_API_URL%/}/api/songs.json" -o index.json
+          python3 -c "import json; json.load(open('index.json'))"
+
+      - name: Rebuild static pages
+        run: |
+          python3 build_html.py
+          python3 -c "import json; json.load(open('index.json'))"
+
+      - name: Commit changes
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add index.json index.html add.html
+          if git diff --staged --quiet; then
+            echo "No changes to commit."
+          else
+            git commit -m "Sync songs from API"
+            git push
+          fi

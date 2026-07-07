@@ -1,0 +1,17 @@
+{
+  "name": "pesnimk-api",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "db:migrate": "wrangler d1 execute pesnimk-songs --remote --file=schema.sql",
+    "db:migrate:local": "wrangler d1 execute pesnimk-songs --local --file=schema.sql",
+    "db:import": "wrangler d1 execute pesnimk-songs --remote --file=import_songs.sql"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20240718.0",
+    "typescript": "^5.5.4",
+    "wrangler": "^3.78.0"
+  }
+}

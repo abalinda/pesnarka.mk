@@ -3,6 +3,25 @@
 
 # Local editor / assistant config
 .claude/
+.cursor/
 
 # Build/run logs
 download_progress.log
+*.log
+
+# Python cache
+__pycache__/
+*.pyc
+
+# PDFs are stored in Cloudflare R2, not in git
+pdf/
+
+# Cloudflare worker local state
+worker/node_modules/
+worker/.wrangler/
+worker/import_songs.sql
+
+# Local secrets and machine-specific config (never commit)
+worker/.dev.vars
+.env*
+!.env*.example
