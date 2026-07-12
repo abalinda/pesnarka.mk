@@ -39,7 +39,8 @@ CREATE TABLE IF NOT EXISTS comments (
   user_id INTEGER NOT NULL REFERENCES users(id),
   body TEXT NOT NULL CHECK (length(body) <= 2000),
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
-  deleted_at TEXT
+  deleted_at TEXT,
+  parent_id INTEGER REFERENCES comments(id)
 );
 
 CREATE TABLE IF NOT EXISTS favorites (
@@ -57,9 +58,18 @@ CREATE TABLE IF NOT EXISTS ratings (
   PRIMARY KEY (user_id, song_id)
 );
 
+CREATE TABLE IF NOT EXISTS comment_votes (
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  comment_id INTEGER NOT NULL REFERENCES comments(id),
+  value INTEGER NOT NULL CHECK (value IN (-1, 1)),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY (user_id, comment_id)
+);
+
 CREATE INDEX IF NOT EXISTS idx_songs_status ON songs(status);
 CREATE INDEX IF NOT EXISTS idx_songs_filename ON songs(filename);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_songs_pending_key ON songs(pending_key) WHERE pending_key IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_songs_uploader ON songs(uploader_id) WHERE uploader_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_comments_song ON comments(song_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_comments_user ON comments(user_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_comment_votes_comment ON comment_votes(comment_id);
