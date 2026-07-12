@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Додади песна · Add a song</title>
 <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+<script src="auth.js"></script>
 <style>
   :root{--bg:#faf8f4;--card:#fff;--ink:#1d2433;--muted:#7a8395;--line:#e7e3da;--accent:#c4332b;--accent2:#d8a008;}
   *{box-sizing:border-box}
@@ -26,9 +27,11 @@
 </head>
 <body>
 <div class="wrap">
+  <div style="text-align:right;margin-bottom:6px"><span id="authbox"></span></div>
   <h1>Додади песна / Add a song</h1>
   <p class="sub">Submit sheet music (PDF) for review. Submissions are moderated before appearing on the site.<br>
   <a href="index.html">← Back to search</a></p>
+  <p class="hint" style="margin:-10px 0 18px">Најавете се за прикачувањето да ви се припише / Sign in so the upload is credited to you.</p>
 
   <div id="msg" class="msg"></div>
 

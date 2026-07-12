@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html lang="mk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Песна · Македонски народни песни</title>
+<script src="auth.js"></script>
+<style>
+  :root{
+    --bg:#faf8f4; --card:#ffffff; --ink:#1d2433; --muted:#7a8395;
+    --line:#e7e3da; --accent:#c4332b; --accent2:#d8a008; --hover:#fbf3ef;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+    line-height:1.5;}
+  a{color:var(--accent);}
+
+  header{position:relative;padding:22px 20px 16px;text-align:center;
+    border-bottom:3px solid var(--accent);background:linear-gradient(#fff,#fdfbf7);}
+  header .site{font-size:20px;font-weight:700;color:var(--ink);text-decoration:none;}
+  header .site:hover{color:var(--accent);}
+  #authbox{position:absolute;right:14px;top:16px;font-size:13px;max-width:46%;
+    text-align:right;line-height:1.3;}
+  #authbox a{color:var(--accent);font-weight:600;text-decoration:none;}
+  #authbox a:hover{text-decoration:underline;}
+  #authbox img{width:26px;height:26px;border-radius:50%;vertical-align:middle;object-fit:cover;}
+
+  .wrap{max-width:680px;margin:0 auto;padding:22px 16px 60px;}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;
+    box-shadow:0 2px 10px rgba(0,0,0,.04);padding:20px;margin-bottom:16px;}
+  .muted{color:var(--muted);}
+  .loading{text-align:center;color:var(--muted);padding:44px 10px;font-size:15px;}
+
+  .song-title{font-size:26px;font-weight:700;margin:0;line-height:1.25;}
+  .song-lat{color:var(--muted);font-size:15px;margin:4px 0 0;}
+
+  .btn{display:inline-block;background:var(--accent);color:#fff;text-decoration:none;
+    border:0;border-radius:8px;padding:10px 16px;font-size:15px;font-weight:600;cursor:pointer;}
+  .btn:hover{background:#a82a23;}
+  .btn.na{background:#eee;color:#aab;cursor:default;}
+  .btn.na:hover{background:#eee;}
+  .noti{margin-top:16px;}
+
+  .blurb{margin-top:16px;padding-top:14px;border-top:1px solid var(--line);
+    white-space:pre-wrap;overflow-wrap:anywhere;color:#33405a;}
+  .uploader{margin-top:14px;font-size:13px;color:var(--muted);}
+  .uploader a{font-weight:600;text-decoration:none;}
+
+  /* rating + favorite */
+  .rate{display:flex;align-items:center;gap:14px 18px;flex-wrap:wrap;
+    margin-top:18px;padding-top:16px;border-top:1px solid var(--line);}
+  .stars{display:inline-flex;gap:1px;}
+  .star{background:transparent;border:0;cursor:pointer;font-size:26px;line-height:1;
+    padding:0 1px;color:var(--line);transition:color .1s;}
+  .star.on{color:var(--accent2);}
+  .stars.busy{opacity:.5;pointer-events:none;}
+  .avg{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--muted);}
+  .avgbar{position:relative;display:inline-block;color:var(--line);
+    white-space:nowrap;letter-spacing:1px;font-size:15px;}
+  .avgbar .fill{position:absolute;left:0;top:0;overflow:hidden;color:var(--accent2);white-space:nowrap;}
+  .avgnum{font-weight:600;color:var(--ink);}
+  .fav{display:inline-flex;align-items:center;gap:7px;background:#fff;border:1px solid var(--line);
+    border-radius:8px;padding:8px 13px;font-size:14px;font-weight:600;color:var(--ink);cursor:pointer;}
+  .fav:hover{background:var(--hover);}
+  .fav.on{border-color:var(--accent);background:var(--hover);}
+  .fav .heart{font-size:17px;color:var(--accent);line-height:1;}
+  .fav[disabled]{opacity:.6;cursor:default;}
+
+  /* comments */
+  h2.h{font-size:16px;margin:0 0 4px;}
+  #comments{margin-top:10px;}
+  .comment{display:flex;gap:10px;padding:12px 0;border-top:1px solid var(--line);}
+  .comment:first-child{border-top:0;padding-top:2px;}
+  .avatar{flex:0 0 auto;width:34px;height:34px;border-radius:50%;object-fit:cover;background:var(--hover);}
+  .avatar.ph{display:flex;align-items:center;justify-content:center;font-weight:700;
+    color:var(--accent);border:1px solid var(--line);font-size:14px;}
+  .cbody-wrap{flex:1;min-width:0;}
+  .cmeta{font-size:13px;margin-bottom:2px;}
+  .cmeta a{font-weight:600;text-decoration:none;color:var(--ink);}
+  .cmeta a:hover{color:var(--accent);}
+  .cdate{color:var(--muted);font-size:12px;margin-left:6px;}
+  .ctext{white-space:pre-wrap;overflow-wrap:anywhere;}
+  .del{float:right;border:0;background:transparent;color:var(--muted);font-size:18px;
+    line-height:1;cursor:pointer;padding:0 4px;margin-left:8px;}
+  .del:hover{color:var(--accent);}
+  .del[disabled]{opacity:.5;cursor:default;}
+  .cempty{color:var(--muted);font-size:14px;padding:6px 0;}
+
+  #cform{margin-top:16px;}
+  #cform textarea{width:100%;font:inherit;padding:10px 12px;border:1px solid var(--line);
+    border-radius:8px;resize:vertical;min-height:70px;background:#fff;color:var(--ink);}
+  #cform textarea:focus{outline:0;border-color:var(--accent2);}
+  .cform-row{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px;}
+  .cform-row .cformmsg{font-size:12.5px;color:var(--accent);}
+  .signin-note{margin-top:16px;font-size:14px;color:var(--muted);}
+  .signin-note a{font-weight:600;text-decoration:none;}
+
+  .notfound h1{font-size:22px;margin:0 0 6px;}
+
+  @media(max-width:420px){
+    .song-title{font-size:22px;}
+    header .site{font-size:17px;}
+    #authbox{position:static;max-width:none;text-align:center;margin-top:10px;}
+    .wrap{padding:16px 12px 48px;}
+    .card{padding:16px;}
+  }
+</style>
+</head>
+<body>
+<header>
+  <a class="site" href="index.html">Македонски народни песни</a>
+  <span id="authbox"></span>
+</header>
+<main class="wrap" id="main">
+  <div class="loading">Се вчитува… / Loading…</div>
+</main>
+
+<script>
+const PDFDIR = "__PDFDIR__";
+const main = document.getElementById("main");
+
+function esc(t){return String(t).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));}
+
+function notFound(){
+  main.innerHTML =
+    '<div class="card notfound">' +
+      '<h1>Песната не е најдена</h1>' +
+      '<p class="muted">Song not found</p>' +
+      '<p><a href="index.html">← Назад кон пребарувањето / Back to search</a></p>' +
+    '</div>';
+}
+function loadError(){
+  main.innerHTML =
+    '<div class="card notfound">' +
+      '<h1>Грешка при вчитување</h1>' +
+      '<p class="muted">Couldn\'t load the song. Try again later.</p>' +
+      '<p><a href="index.html">← Назад / Back to search</a></p>' +
+    '</div>';
+}
+
+const id = new URLSearchParams(location.search).get("id");
+
+(async function(){
+  if(!id || !/^\d+$/.test(id) || parseInt(id,10) < 1){ notFound(); return; }
+
+  const authReady = window.authReady || Promise.resolve(null);
+  const [me, resp] = await Promise.all([
+    authReady.catch(()=>null),
+    fetch("/api/song/" + id).catch(()=>null)
+  ]);
+
+  if(!resp){ loadError(); return; }
+  if(resp.status === 404){ notFound(); return; }
+  if(!resp.ok){ loadError(); return; }
+
+  let data;
+  try{ data = await resp.json(); }
+  catch(_){ loadError(); return; }
+
+  render(data, me);
+})();
+
+function commentHTML(c, me){
+  const u = c.user || {};
+  const name = esc(u.name || "—");
+  const avatar = u.avatar_url
+    ? '<img class="avatar" src="' + esc(u.avatar_url) + '" alt="" referrerpolicy="no-referrer" onerror="this.style.display=\'none\'">'
+    : '<div class="avatar ph">' + esc((String(u.name || "?").trim().charAt(0) || "?").toUpperCase()) + '</div>';
+  const date = c.created_at
+    ? '<span class="cdate">' + esc(String(c.created_at).replace("T", " ").slice(0, 16)) + '</span>'
+    : "";
+  const del = (me && u.id != null && String(u.id) === String(me.id))
+    ? '<button type="button" class="del" title="Избриши / Delete" aria-label="Delete comment">×</button>'
+    : "";
+  return '<div class="comment" data-cid="' + esc(String(c.id)) + '">' +
+      avatar +
+      '<div class="cbody-wrap">' +
+        del +
+        '<div class="cmeta"><a href="profile.html?id=' + encodeURIComponent(u.id) + '">' + name + '</a>' + date + '</div>' +
+        '<div class="ctext">' + esc(c.body) + '</div>' +
+      '</div>' +
+    '</div>';
+}
+
+function render(data, me){
+  const s = data.song;
+  const mine = data.me || {};
+  document.title = s.t;
+
+  const noti = s.f
+    ? '<a class="btn noti" href="' + esc(PDFDIR + s.f) + '" target="_blank" rel="noopener">Ноти ↗</a>'
+    : '<span class="btn na noti">Нотите не се достапни / Sheet music unavailable</span>';
+
+  const blurb = (s.blurb && String(s.blurb).trim())
+    ? '<div class="blurb">' + esc(s.blurb) + '</div>'
+    : "";
+
+  const uploader = s.uploader
+    ? '<div class="uploader">Прикачил / Uploaded by: ' +
+        '<a href="profile.html?id=' + encodeURIComponent(s.uploader.id) + '">' + esc(s.uploader.name) + '</a></div>'
+    : "";
+
+  const starBtns = [1,2,3,4,5].map(function(v){
+    return '<button type="button" class="star" data-v="' + v + '" aria-label="Rate ' + v + '">★</button>';
+  }).join("");
+
+  const comments = (data.comments || []).map(function(c){ return commentHTML(c, me); }).join("")
+    || '<div class="cempty" id="cempty">Сè уште нема коментари / No comments yet</div>';
+
+  const commentForm = me
+    ? '<form id="cform">' +
+        '<textarea id="cbody" maxlength="2000" placeholder="Напишете коментар… / Write a comment…"></textarea>' +
+        '<div class="cform-row"><span class="cformmsg" id="cformmsg"></span>' +
+        '<button type="submit" class="btn" id="csend">Објави / Post</button></div>' +
+      '</form>'
+    : '<p class="signin-note"><a href="/api/auth/login">Најавете се за да коментирате / Sign in to comment</a></p>';
+
+  main.innerHTML =
+    '<div class="card">' +
+      '<h1 class="song-title">' + esc(s.t) + '</h1>' +
+      (s.l ? '<p class="song-lat">' + esc(s.l) + '</p>' : "") +
+      noti + blurb + uploader +
+      '<div class="rate">' +
+        '<div class="stars" id="stars">' + starBtns + '</div>' +
+        '<div class="avg">' +
+          '<span class="avgbar" aria-hidden="true">★★★★★<span class="fill" id="avgfill" style="width:0%">★★★★★</span></span>' +
+          '<span class="avgnum" id="avgnum">0.0</span>' +
+          '<span id="avgcount">(0)</span>' +
+        '</div>' +
+        '<button type="button" class="fav" id="fav" aria-pressed="false">' +
+          '<span class="heart">♡</span><span id="favcount">0</span></button>' +
+      '</div>' +
+    '</div>' +
+    '<div class="card">' +
+      '<h2 class="h">Коментари / Comments</h2>' +
+      '<div id="comments">' + comments + '</div>' +
+      commentForm +
+    '</div>';
+
+  wireRating(s, mine, me);
+  wireFavorite(s, mine, me);
+  wireComments(me);
+}
+
+/* ---------- ratings ---------- */
+function wireRating(s, mine, me){
+  const starsEl = document.getElementById("stars");
+  let myRating = Number.isInteger(mine.rating) ? mine.rating : 0;
+
+  function paint(v){
+    starsEl.querySelectorAll(".star").forEach(function(b){
+      b.classList.toggle("on", Number(b.dataset.v) <= v);
+    });
+  }
+  function updateAvg(avg, count){
+    const a = Number(avg) || 0;
+    document.getElementById("avgnum").textContent = a.toFixed(1);
+    document.getElementById("avgcount").textContent = "(" + (count || 0) + ")";
+    document.getElementById("avgfill").style.width = Math.max(0, Math.min(100, a / 5 * 100)) + "%";
+  }
+
+  paint(myRating);
+  updateAvg(s.avg_rating, s.rating_count);
+
+  starsEl.addEventListener("mouseover", function(e){
+    const b = e.target.closest(".star"); if(b) paint(Number(b.dataset.v));
+  });
+  starsEl.addEventListener("mouseleave", function(){ paint(myRating); });
+  starsEl.addEventListener("click", async function(e){
+    const b = e.target.closest(".star"); if(!b) return;
+    if(!me){ location.href = "/api/auth/login"; return; }
+    const value = Number(b.dataset.v);
+    starsEl.classList.add("busy");
+    try{
+      const r = await fetch("/api/song/" + id + "/rating", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ value: value })
+      });
+      if(!r.ok) throw 0;
+      const d = await r.json();
+      myRating = Number.isInteger(d.my_rating) ? d.my_rating : value;
+      paint(myRating);
+      updateAvg(d.avg_rating, d.rating_count);
+    }catch(_){ paint(myRating); }
+    finally{ starsEl.classList.remove("busy"); }
+  });
+}
+
+/* ---------- favorite ---------- */
+function wireFavorite(s, mine, me){
+  const favBtn = document.getElementById("fav");
+  let fav = !!mine.favorited;
+  let count = s.favorite_count || 0;
+
+  function paint(){
+    favBtn.classList.toggle("on", fav);
+    favBtn.setAttribute("aria-pressed", String(fav));
+    favBtn.querySelector(".heart").textContent = fav ? "♥" : "♡";
+    document.getElementById("favcount").textContent = count;
+  }
+  paint();
+
+  favBtn.addEventListener("click", async function(){
+    if(!me){ location.href = "/api/auth/login"; return; }
+    favBtn.disabled = true;
+    try{
+      const r = await fetch("/api/song/" + id + "/favorite", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ on: !fav })
+      });
+      if(!r.ok) throw 0;
+      const d = await r.json();
+      fav = !!d.favorited;
+      count = d.favorite_count;
+      paint();
+    }catch(_){}
+    finally{ favBtn.disabled = false; }
+  });
+}
+
+/* ---------- comments ---------- */
+function wireComments(me){
+  const box = document.getElementById("comments");
+
+  function maybeEmpty(){
+    if(!box.querySelector(".comment")){
+      box.innerHTML = '<div class="cempty" id="cempty">Сè уште нема коментари / No comments yet</div>';
+    }
+  }
+
+  // delete (delegated; only own comments carry a .del button)
+  box.addEventListener("click", async function(e){
+    const btn = e.target.closest(".del"); if(!btn) return;
+    const wrap = btn.closest(".comment");
+    const cid = wrap && wrap.dataset.cid;
+    if(!cid) return;
+    btn.disabled = true;
+    try{
+      const r = await fetch("/api/comments/" + encodeURIComponent(cid), { method: "DELETE" });
+      if(r.ok){ wrap.remove(); maybeEmpty(); }
+      else { btn.disabled = false; }
+    }catch(_){ btn.disabled = false; }
+  });
+
+  const form = document.getElementById("cform");
+  if(!form) return;
+  const bodyEl = document.getElementById("cbody");
+  const sendBtn = document.getElementById("csend");
+  const msgEl = document.getElementById("cformmsg");
+
+  form.addEventListener("submit", async function(e){
+    e.preventDefault();
+    msgEl.textContent = "";
+    const body = bodyEl.value.trim();
+    if(!body) return;
+    sendBtn.disabled = true;
+    try{
+      const r = await fetch("/api/song/" + id + "/comments", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ body: body })
+      });
+      if(r.status === 201){
+        const c = await r.json();
+        const empty = document.getElementById("cempty");
+        if(empty) empty.remove();
+        box.insertAdjacentHTML("beforeend", commentHTML(c, me));
+        bodyEl.value = "";
+      } else if(r.status === 429){
+        msgEl.textContent = "Премногу коментари, обидете се подоцна / Too many comments, try later";
+      } else if(r.status === 400){
+        const d = await r.json().catch(function(){ return {}; });
+        msgEl.textContent = d.error || "Неважечки коментар / Invalid comment";
+      } else {
+        msgEl.textContent = "Грешка / Error (" + r.status + ")";
+      }
+    }catch(_){
+      msgEl.textContent = "Мрежна грешка / Network error";
+    }finally{
+      sendBtn.disabled = false;
+    }
+  });
+}
+</script>
+</body>
+</html>
