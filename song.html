@@ -41,6 +41,10 @@
   .btn.na{background:#eee;color:#aab;cursor:default;}
   .btn.na:hover{background:#eee;}
   .noti{margin-top:16px;}
+  .btnrow{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px;}
+  .btn.ghost{background:#fff;color:var(--accent);border:1px solid var(--accent);}
+  .btn.ghost:hover{background:var(--hover);}
+  .pdfview{width:100%;height:75vh;border:1px solid var(--line);border-radius:8px;margin-top:16px;background:#fff;}
 
   .blurb{margin-top:16px;padding-top:14px;border-top:1px solid var(--line);
     white-space:pre-wrap;overflow-wrap:anywhere;color:#33405a;}
@@ -188,8 +192,16 @@ function render(data, me){
   const mine = data.me || {};
   document.title = s.t;
 
+  // Preview only where the browser actually renders PDFs inline
+  // (navigator.pdfViewerEnabled): desktop yes; Android/iOS get buttons only.
   const noti = s.f
-    ? '<a class="btn noti" href="' + esc(PDFDIR + s.f) + '" target="_blank" rel="noopener">Ноти ↗</a>'
+    ? '<div class="btnrow">' +
+        '<a class="btn" href="' + esc(PDFDIR + s.f) + '" target="_blank" rel="noopener">Отвори / Open ↗</a>' +
+        '<a class="btn ghost" href="/api/song/' + encodeURIComponent(id) + '/download">Преземи / Download</a>' +
+      '</div>' +
+      (navigator.pdfViewerEnabled
+        ? '<iframe class="pdfview" src="' + esc(PDFDIR + s.f) + '" loading="lazy" title="Ноти PDF"></iframe>'
+        : '')
     : '<span class="btn na noti">Нотите не се достапни / Sheet music unavailable</span>';
 
   const blurb = (s.blurb && String(s.blurb).trim())

@@ -125,7 +125,7 @@ function rowHtml(s, i, raw){
          <div class="cyr">${s.i ? `<a class="songlink" href="song.html?id=${s.i}">${hi(s.t,raw)}</a>` : hi(s.t,raw)}</div>
          <div class="lat">${hi(s.l,raw)}</div>
        </div>
-       ${s.m ? '<span class="open na" title="PDF not available">нема</span>' : `<a class="open" href="${PDFDIR}${s.f}" target="_blank" rel="noopener">Ноти ↗</a>`}
+       ${s.m ? '<span class="open na" title="PDF not available">нема</span>' : s.i ? `<a class="open" href="song.html?id=${s.i}">Ноти</a>` : `<a class="open" href="${PDFDIR}${s.f}" target="_blank" rel="noopener">Ноти ↗</a>`}
      </li>`;
 }
 
