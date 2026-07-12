@@ -595,8 +595,10 @@ async function handleVote(request: Request, env: Env, id: number): Promise<Respo
   if (!session) return json({ error: "Sign in required" }, 401);
 
   const payload = (await request.json().catch(() => ({}))) as { value?: unknown };
-  const value = Number(payload.value);
-  if (![-1, 0, 1].includes(value)) return json({ error: "Vote must be -1, 0 or 1" }, 400);
+  const value = payload.value;
+  if (typeof value !== "number" || ![-1, 0, 1].includes(value)) {
+    return json({ error: "Vote must be -1, 0 or 1" }, 400);
+  }
 
   const exists = await env.DB.prepare(`SELECT 1 AS x FROM comments WHERE id = ? AND deleted_at IS NULL`)
     .bind(id)

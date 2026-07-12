@@ -194,7 +194,7 @@ function avatarHTML(u){
     : '<div class="avatar ph">' + esc((String(u.name || "?").trim().charAt(0) || "?").toUpperCase()) + '</div>';
 }
 
-function commentHTML(c, me, topId){
+function commentHTML(c, me, topId, topDeleted){
   if(c.deleted){
     return '<div class="comment" data-cid="' + esc(String(c.id)) + '">' +
       '<div class="cbody-wrap"><div class="ctext tomb">[избришан коментар / deleted comment]</div></div></div>';
@@ -206,7 +206,7 @@ function commentHTML(c, me, topId){
   const del = (me && u.id != null && String(u.id) === String(me.id))
     ? '<button type="button" class="del" title="Избриши / Delete" aria-label="Delete comment">×</button>'
     : "";
-  const reply = me
+  const reply = (me && !topDeleted)
     ? '<button type="button" class="reply-btn" data-parent="' + topId + '">Одговори / Reply</button>'
     : "";
   const rail =
@@ -242,7 +242,7 @@ function threadsHTML(list, me){
     return '<div class="cthread" data-top="' + t.id + '">' +
       commentHTML(t, me, t.id) +
       (t.replies.length
-        ? '<div class="replies">' + t.replies.map(function(r){ return commentHTML(r, me, t.id); }).join("") + '</div>'
+        ? '<div class="replies">' + t.replies.map(function(r){ return commentHTML(r, me, t.id, t.deleted === true); }).join("") + '</div>'
         : '') +
     '</div>';
   }).join("");
@@ -398,11 +398,14 @@ function wireFavorite(s, mine, me){
 async function refreshComments(me){
   try{
     const r = await fetch("/api/song/" + id);
-    if(!r.ok) return;
+    if(!r.ok) throw 0;
     const d = await r.json();
     document.getElementById("ccard").innerHTML = commentsCardInner(d, me);
     wireComments(me);   // old listeners died with the replaced nodes
-  }catch(_){}
+  }catch(_){
+    const m = document.querySelector("#ccard .cformmsg");
+    if(m) m.textContent = "Не се освежи листата — освежете ја страницата / Couldn't refresh — reload the page";
+  }
 }
 
 function openReplyForm(parentId, me){
