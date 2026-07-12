@@ -366,17 +366,24 @@ async function handleMe(request: Request, env: Env): Promise<Response> {
 async function handleSong(request: Request, env: Env, id: number): Promise<Response> {
   const [songRes, ratingRes, favRes, commentsRes] = await env.DB.batch([
     env.DB.prepare(
-      `SELECT s.id, s.filename, s.title_cyr, s.title_lat, s.blurb, s.missing_pdf, s.uploader_id, u.name AS uploader_name
+      `SELECT s.id, s.filename, s.title_cyr, s.title_lat, s.blurb, s.missing_pdf,
+              s.uploader_id, u.name AS uploader_name, u.avatar_url AS uploader_avatar
        FROM songs s LEFT JOIN users u ON u.id = s.uploader_id
        WHERE s.id = ? AND s.status = 'approved'`
     ).bind(id),
     env.DB.prepare(`SELECT AVG(value) AS avg, COUNT(*) AS n FROM ratings WHERE song_id = ?`).bind(id),
     env.DB.prepare(`SELECT COUNT(*) AS n FROM favorites WHERE song_id = ?`).bind(id),
     env.DB.prepare(
-      `SELECT c.id, c.body, c.created_at, u.id AS user_id, u.name, u.avatar_url
-       FROM comments c JOIN users u ON u.id = c.user_id
-       WHERE c.song_id = ? AND c.deleted_at IS NULL
-       ORDER BY c.created_at ASC LIMIT 200`
+      `SELECT c.id, c.parent_id, c.body, c.created_at, c.deleted_at,
+              u.id AS user_id, u.name, u.avatar_url,
+              COALESCE(SUM(v.value), 0) AS score
+       FROM comments c
+       JOIN users u ON u.id = c.user_id
+       LEFT JOIN comment_votes v ON v.comment_id = c.id
+       WHERE c.song_id = ?
+       GROUP BY c.id
+       ORDER BY c.created_at ASC
+       LIMIT 500`
     ).bind(id),
   ]);
 
@@ -390,6 +397,7 @@ async function handleSong(request: Request, env: Env, id: number): Promise<Respo
         missing_pdf: number;
         uploader_id: number | null;
         uploader_name: string | null;
+        uploader_avatar: string | null;
       }
     | null;
   if (!songRow) return json({ error: "Song not found" }, 404, { "Cache-Control": "no-store" });
@@ -397,24 +405,59 @@ async function handleSong(request: Request, env: Env, id: number): Promise<Respo
   const rating = (ratingRes.results?.[0] ?? {}) as { avg: number | null; n: number };
   const fav = (favRes.results?.[0] ?? {}) as { n: number };
 
-  const comments = (commentsRes.results ?? []).map((c: any) => ({
-    id: c.id,
-    user: { id: c.user_id, name: c.name, avatar_url: c.avatar_url },
-    body: c.body,
-    created_at: c.created_at,
-  }));
+  type CommentRow = {
+    id: number;
+    parent_id: number | null;
+    body: string;
+    created_at: string;
+    deleted_at: string | null;
+    user_id: number;
+    name: string;
+    avatar_url: string | null;
+    score: number;
+  };
+  const rows = (commentsRes.results ?? []) as CommentRow[];
+  // Deleted comments vanish — except deleted top-level comments that still
+  // have live replies, which become tombstones so the thread keeps context.
+  const hasLiveReply = new Set(rows.filter((r) => !r.deleted_at && r.parent_id !== null).map((r) => r.parent_id));
+  const comments = rows
+    .filter((r) => (r.deleted_at ? r.parent_id === null && hasLiveReply.has(r.id) : true))
+    .map((r) =>
+      r.deleted_at
+        ? { id: r.id, parent_id: null as number | null, deleted: true, score: r.score, created_at: r.created_at }
+        : {
+            id: r.id,
+            parent_id: r.parent_id,
+            user: { id: r.user_id, name: r.name, avatar_url: r.avatar_url },
+            body: r.body,
+            created_at: r.created_at,
+            score: r.score,
+            my_vote: 0,
+          }
+    ) as Array<Record<string, unknown> & { id: number; deleted?: boolean; my_vote?: number }>;
 
   let me: { rating: number | null; favorited: boolean } | null = null;
   const session = await getSession(request, env);
   if (session) {
-    const [myRating, myFav] = await env.DB.batch([
+    const [myRating, myFav, myVotes] = await env.DB.batch([
       env.DB.prepare(`SELECT value FROM ratings WHERE song_id = ? AND user_id = ?`).bind(id, session.user_id),
       env.DB.prepare(`SELECT 1 AS x FROM favorites WHERE song_id = ? AND user_id = ?`).bind(id, session.user_id),
+      env.DB.prepare(
+        `SELECT v.comment_id, v.value FROM comment_votes v
+         JOIN comments c ON c.id = v.comment_id
+         WHERE v.user_id = ? AND c.song_id = ?`
+      ).bind(session.user_id, id),
     ]);
     me = {
       rating: ((myRating.results?.[0] as { value?: number } | undefined)?.value) ?? null,
       favorited: (myFav.results?.length ?? 0) > 0,
     };
+    const voteMap = new Map(
+      ((myVotes.results ?? []) as { comment_id: number; value: number }[]).map(
+        (v) => [v.comment_id, v.value] as [number, number]
+      )
+    );
+    for (const c of comments) if (!c.deleted) c.my_vote = voteMap.get(c.id) ?? 0;
   }
 
   return json(
@@ -425,7 +468,9 @@ async function handleSong(request: Request, env: Env, id: number): Promise<Respo
         t: songRow.title_cyr,
         l: songRow.title_lat ?? "",
         blurb: songRow.blurb,
-        uploader: songRow.uploader_id ? { id: songRow.uploader_id, name: songRow.uploader_name } : null,
+        uploader: songRow.uploader_id
+          ? { id: songRow.uploader_id, name: songRow.uploader_name, avatar_url: songRow.uploader_avatar }
+          : null,
         avg_rating: rating.avg,
         rating_count: rating.n,
         favorite_count: fav.n,
@@ -477,7 +522,7 @@ async function handlePostComment(request: Request, env: Env, id: number): Promis
   const session = await getSession(request, env);
   if (!session) return json({ error: "Sign in required" }, 401);
 
-  const payload = (await request.json().catch(() => ({}))) as { body?: unknown };
+  const payload = (await request.json().catch(() => ({}))) as { body?: unknown; parent_id?: unknown };
   const body = String(payload.body ?? "").trim();
   if (!body) return json({ error: "Comment is empty" }, 400);
   if (body.length > MAX_COMMENT_LEN) return json({ error: `Comment too long (max ${MAX_COMMENT_LEN})` }, 400);
@@ -491,18 +536,36 @@ async function handlePostComment(request: Request, env: Env, id: number): Promis
 
   if (!(await songIsApproved(env, id))) return json({ error: "Song not found" }, 404);
 
+  let parentId: number | null = null;
+  if (payload.parent_id !== undefined && payload.parent_id !== null) {
+    parentId = Number(payload.parent_id);
+    if (!Number.isInteger(parentId) || parentId < 1) return json({ error: "Invalid parent comment" }, 400);
+    const parent = await env.DB.prepare(
+      `SELECT song_id, parent_id FROM comments WHERE id = ? AND deleted_at IS NULL`
+    )
+      .bind(parentId)
+      .first<{ song_id: number; parent_id: number | null }>();
+    // One level deep: the parent must be a live top-level comment on this song.
+    if (!parent || parent.song_id !== id || parent.parent_id !== null) {
+      return json({ error: "Invalid parent comment" }, 400);
+    }
+  }
+
   const created = await env.DB.prepare(
-    `INSERT INTO comments (song_id, user_id, body) VALUES (?, ?, ?) RETURNING id, created_at`
+    `INSERT INTO comments (song_id, user_id, body, parent_id) VALUES (?, ?, ?, ?) RETURNING id, created_at`
   )
-    .bind(id, session.user_id, body)
+    .bind(id, session.user_id, body, parentId)
     .first<{ id: number; created_at: string }>();
 
   return json(
     {
       id: created!.id,
+      parent_id: parentId,
       user: { id: session.user_id, name: session.name, avatar_url: session.avatar_url },
       body,
       created_at: created!.created_at,
+      score: 0,
+      my_vote: 0,
     },
     201
   );
@@ -527,9 +590,43 @@ async function handleDeleteComment(request: Request, env: Env, id: number): Prom
   return json({ ok: true });
 }
 
+async function handleVote(request: Request, env: Env, id: number): Promise<Response> {
+  const session = await getSession(request, env);
+  if (!session) return json({ error: "Sign in required" }, 401);
+
+  const payload = (await request.json().catch(() => ({}))) as { value?: unknown };
+  const value = payload.value;
+  if (typeof value !== "number" || ![-1, 0, 1].includes(value)) {
+    return json({ error: "Vote must be -1, 0 or 1" }, 400);
+  }
+
+  const exists = await env.DB.prepare(`SELECT 1 AS x FROM comments WHERE id = ? AND deleted_at IS NULL`)
+    .bind(id)
+    .first();
+  if (!exists) return json({ error: "Comment not found" }, 404);
+
+  if (value === 0) {
+    await env.DB.prepare(`DELETE FROM comment_votes WHERE user_id = ? AND comment_id = ?`)
+      .bind(session.user_id, id)
+      .run();
+  } else {
+    await env.DB.prepare(
+      `INSERT INTO comment_votes (user_id, comment_id, value) VALUES (?, ?, ?)
+       ON CONFLICT(user_id, comment_id) DO UPDATE SET value = excluded.value`
+    )
+      .bind(session.user_id, id, value)
+      .run();
+  }
+
+  const agg = await env.DB.prepare(`SELECT COALESCE(SUM(value), 0) AS score FROM comment_votes WHERE comment_id = ?`)
+    .bind(id)
+    .first<{ score: number }>();
+  return json({ score: agg?.score ?? 0, my_vote: value });
+}
+
 async function handleAdminComments(env: Env): Promise<Response> {
   const { results } = await env.DB.prepare(
-    `SELECT c.id, c.body, c.created_at, c.song_id, s.title_cyr AS song_title, u.name AS user_name
+    `SELECT c.id, c.parent_id, c.body, c.created_at, c.song_id, s.title_cyr AS song_title, u.name AS user_name
      FROM comments c
      JOIN songs s ON s.id = c.song_id
      JOIN users u ON u.id = c.user_id
@@ -648,7 +745,7 @@ async function handleLeaderboard(env: Env): Promise<Response> {
   const { results } = await env.DB.prepare(
     `SELECT u.id, u.name, u.avatar_url, COUNT(*) AS uploads
      FROM songs s JOIN users u ON u.id = s.uploader_id
-     WHERE s.status = 'approved'
+     WHERE s.status = 'approved' AND u.google_sub NOT LIKE 'legacy:%'
      GROUP BY u.id ORDER BY uploads DESC, u.name LIMIT 20`
   ).all<{ id: number; name: string; avatar_url: string | null; uploads: number }>();
 
@@ -819,6 +916,7 @@ const routes: Route[] = [
   { method: "PUT", pattern: /^\/api\/song\/(\d+)\/rating$/, handler: async (req, env, m) => handleRating(req, env, Number(m[1])) },
   { method: "PUT", pattern: /^\/api\/song\/(\d+)\/favorite$/, handler: async (req, env, m) => handleFavorite(req, env, Number(m[1])) },
   { method: "DELETE", pattern: /^\/api\/comments\/(\d+)$/, handler: async (req, env, m) => handleDeleteComment(req, env, Number(m[1])) },
+  { method: "PUT", pattern: /^\/api\/comments\/(\d+)\/vote$/, handler: async (req, env, m) => handleVote(req, env, Number(m[1])) },
 
   // Profiles + leaderboard
   { method: "GET", pattern: /^\/api\/users\/(\d+)$/, handler: async (req, env, m) => handleUser(req, env, Number(m[1])) },
