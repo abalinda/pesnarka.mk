@@ -6,6 +6,8 @@ export interface Env {
   TURNSTILE_SECRET_KEY: string;
   ADMIN_SECRET: string;
   ADMIN_EMAILS: string;
+  GITHUB_REPO: string;
+  GITHUB_SYNC_TOKEN?: string; // secret; when unset, approve skips the sync dispatch
   GOOGLE_CLIENT_ID: string;
   GOOGLE_CLIENT_SECRET: string;
   OAUTH_REDIRECT_BASE: string;
@@ -685,6 +687,28 @@ async function handleAdminApprove(request: Request, env: Env, id: number): Promi
   )
     .bind(filename, id)
     .run();
+
+  // Kick the sync workflow so the song appears in search within ~2 min
+  // (nightly sync remains the backstop). Best-effort: approval already succeeded.
+  if (env.GITHUB_SYNC_TOKEN) {
+    try {
+      const resp = await fetch(
+        `https://api.github.com/repos/${env.GITHUB_REPO}/actions/workflows/sync-songs.yml/dispatches`,
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${env.GITHUB_SYNC_TOKEN}`,
+            Accept: "application/vnd.github+json",
+            "User-Agent": "pesnarka-worker",
+          },
+          body: JSON.stringify({ ref: "main" }),
+        }
+      );
+      if (!resp.ok) console.error("sync dispatch failed", resp.status, await resp.text());
+    } catch (err) {
+      console.error("sync dispatch failed", err);
+    }
+  }
 
   return json({
     ok: true,

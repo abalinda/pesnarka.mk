@@ -35,7 +35,7 @@ database_name = "pesnimk-songs"
 database_id = "d5018ead-9b71-44fa-87af-6fdca538ad6a"
 
 [vars]
-PDF_PUBLIC_BASE = "https://pub-c96a8f56662940a6aafed1f183a33969.r2.dev/public/"
+PDF_PUBLIC_BASE = "https://pdf.pesnarka.mk/public/"
 ALLOWED_ORIGINS = "https://pesnarka.mk,http://localhost:8787,http://127.0.0.1:8787"
 # Google OAuth (public config). Replace with the real client id after creating a
 # Web-application OAuth client with redirect URIs:
@@ -44,9 +44,12 @@ GOOGLE_CLIENT_ID = "280211152115-ggvermrkidu81hs34s78ed3kfu3ugc4q.apps.googleuse
 OAUTH_REDIRECT_BASE = "https://pesnarka.mk"
 # Google accounts granted admin (users.is_admin is set/cleared at each login).
 ADMIN_EMAILS = "mladen.tasevski@gmail.com,balinda.centar@gmail.com"
+# Repo whose sync-songs.yml workflow is dispatched when a submission is approved.
+GITHUB_REPO = "abalinda/pesnarka.mk"
 
 # Secrets must NOT go here — use:
 #   wrangler secret put TURNSTILE_SECRET_KEY
 #   wrangler secret put ADMIN_SECRET
 #   wrangler secret put GOOGLE_CLIENT_SECRET
+#   wrangler secret put GITHUB_SYNC_TOKEN   (fine-grained PAT, Actions read/write on the repo)
 # Local dev: worker/.dev.vars (gitignored; also override OAUTH_REDIRECT_BASE=http://localhost:8787)
