@@ -4,6 +4,11 @@ compatibility_date = "2024-09-23"
 # Off: the site must only be reachable at pesnarka.mk so session cookies never
 # exist on a *.workers.dev origin. Local dev uses `npm run dev` on localhost.
 workers_dev = false
+# On: PR preview versions (`wrangler versions upload`) still get a *.workers.dev
+# preview URL even though production stays off workers.dev. Required because
+# preview_urls now defaults to match workers_dev. Takes effect account-side after
+# the first `wrangler deploy` carrying this setting.
+preview_urls = true
 
 # Serve the site + API from the apex domain (and www) via Worker custom domains.
 routes = [
