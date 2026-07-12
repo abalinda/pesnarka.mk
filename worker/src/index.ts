@@ -366,7 +366,7 @@ async function handleMe(request: Request, env: Env): Promise<Response> {
 async function handleSong(request: Request, env: Env, id: number): Promise<Response> {
   const [songRes, ratingRes, favRes, commentsRes] = await env.DB.batch([
     env.DB.prepare(
-      `SELECT s.id, s.filename, s.title_cyr, s.title_lat, s.blurb, s.uploader_id, u.name AS uploader_name
+      `SELECT s.id, s.filename, s.title_cyr, s.title_lat, s.blurb, s.missing_pdf, s.uploader_id, u.name AS uploader_name
        FROM songs s LEFT JOIN users u ON u.id = s.uploader_id
        WHERE s.id = ? AND s.status = 'approved'`
     ).bind(id),
@@ -387,6 +387,7 @@ async function handleSong(request: Request, env: Env, id: number): Promise<Respo
         title_cyr: string;
         title_lat: string | null;
         blurb: string | null;
+        missing_pdf: number;
         uploader_id: number | null;
         uploader_name: string | null;
       }
@@ -420,7 +421,7 @@ async function handleSong(request: Request, env: Env, id: number): Promise<Respo
     {
       song: {
         id: songRow.id,
-        f: songRow.filename,
+        f: songRow.missing_pdf ? null : songRow.filename,
         t: songRow.title_cyr,
         l: songRow.title_lat ?? "",
         blurb: songRow.blurb,
@@ -435,6 +436,36 @@ async function handleSong(request: Request, env: Env, id: number): Promise<Respo
     200,
     { "Cache-Control": "no-store" }
   );
+}
+
+// RFC 5987 value for Content-Disposition filename* (UTF-8 titles survive).
+function encodeRFC5987(s: string): string {
+  return encodeURIComponent(s).replace(/['()*]/g, (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase());
+}
+
+async function handleDownload(env: Env, id: number): Promise<Response> {
+  const row = await env.DB.prepare(
+    `SELECT filename, title_cyr, missing_pdf FROM songs WHERE id = ? AND status = 'approved'`
+  )
+    .bind(id)
+    .first<{ filename: string; title_cyr: string; missing_pdf: number }>();
+  if (!row || row.missing_pdf) return json({ error: "Song not found" }, 404);
+
+  const obj = await env.BUCKET.get("public/" + row.filename);
+  if (!obj) return json({ error: "PDF not found" }, 404);
+
+  // A real download button needs same-origin + attachment: the `download`
+  // attribute is ignored cross-origin (pdf.pesnarka.mk vs pesnarka.mk).
+  return new Response(obj.body, {
+    headers: {
+      "Content-Type": "application/pdf",
+      "Content-Disposition": `attachment; filename="${row.filename}"; filename*=UTF-8''${encodeRFC5987(
+        row.title_cyr
+      )}.pdf`,
+      "Content-Length": String(obj.size),
+      "Cache-Control": "public, max-age=86400",
+    },
+  });
 }
 
 async function songIsApproved(env: Env, id: number): Promise<boolean> {
@@ -783,6 +814,7 @@ const routes: Route[] = [
 
   // Song page + comments
   { method: "GET", pattern: /^\/api\/song\/(\d+)$/, handler: async (req, env, m) => handleSong(req, env, Number(m[1])) },
+  { method: "GET", pattern: /^\/api\/song\/(\d+)\/download$/, handler: async (_req, env, m) => handleDownload(env, Number(m[1])) },
   { method: "POST", pattern: /^\/api\/song\/(\d+)\/comments$/, handler: async (req, env, m) => handlePostComment(req, env, Number(m[1])) },
   { method: "PUT", pattern: /^\/api\/song\/(\d+)\/rating$/, handler: async (req, env, m) => handleRating(req, env, Number(m[1])) },
   { method: "PUT", pattern: /^\/api\/song\/(\d+)\/favorite$/, handler: async (req, env, m) => handleFavorite(req, env, Number(m[1])) },
