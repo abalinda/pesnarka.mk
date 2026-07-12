@@ -45,7 +45,7 @@ jobs:
       # GITHUB_TOKEN pushes do not trigger deploy.yml, so redeploy here to keep the
       # live search index fresh. Keep this cp list in sync with deploy.yml.
       - name: Assemble public/
-        run: mkdir -p public && cp index.html add.html admin.html song.html auth.js profile.html leaderboard.html public/
+        run: mkdir -p public && cp index.html add.html admin.html song.html auth.js profile.html leaderboard.html favicon.ico favicon.svg apple-touch-icon-180.png pesnarka-mark.svg public/
 
       - name: Deploy Worker
         uses: cloudflare/wrangler-action@v3

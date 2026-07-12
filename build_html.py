@@ -30,6 +30,9 @@ HTML = r"""<!DOCTYPE html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Македонски народни песни со ноти — пребарување</title>
+<link rel="icon" href="favicon.ico" sizes="32x32">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon-180.png">
 <style>
   :root{
     --bg:#faf8f4; --card:#ffffff; --ink:#1d2433; --muted:#7a8395;
@@ -84,6 +87,7 @@ HTML = r"""<!DOCTYPE html>
 </head>
 <body>
 <header>
+  <img src="pesnarka-mark.svg" alt="" width="44" height="39" style="display:block;margin:0 auto 8px;">
   <h1>Македонски народни песни со ноти</h1>
   <div class="sub">Macedonian folk songs with sheet music · <span id="total"></span> songs</div>
   <div class="toplinks"><a href="add.html">Додади песна / Add a song</a> · <a href="leaderboard.html">Топ приложници / Leaderboard</a></div>

@@ -4,6 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Песна · Македонски народни песни</title>
+<link rel="icon" href="favicon.ico" sizes="32x32">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon-180.png">
 <script src="auth.js"></script>
 <style>
   :root{
@@ -109,7 +112,7 @@
 </head>
 <body>
 <header>
-  <a class="site" href="index.html">Македонски народни песни</a>
+  <a class="site" href="index.html"><img src="pesnarka-mark.svg" alt="" style="height:1.05em;width:auto;vertical-align:-.18em;margin-right:.4em;">Македонски народни песни</a>
   <span id="authbox"></span>
 </header>
 <main class="wrap" id="main">
