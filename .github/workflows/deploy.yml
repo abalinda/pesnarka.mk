@@ -18,7 +18,7 @@ jobs:
       - name: Build static site into public/
         run: |
           python3 build_html.py
-          mkdir -p public && cp index.html add.html admin.html public/
+          mkdir -p public && cp index.html add.html admin.html song.html auth.js profile.html leaderboard.html public/
 
       - name: Deploy Worker (serves public/ + /api/*)
         uses: cloudflare/wrangler-action@v3

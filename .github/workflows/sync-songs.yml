@@ -34,10 +34,22 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add index.json index.html add.html
+          git add index.json index.html add.html song.html
           if git diff --staged --quiet; then
             echo "No changes to commit."
           else
             git commit -m "Sync songs from API"
             git push
           fi
+
+      # GITHUB_TOKEN pushes do not trigger deploy.yml, so redeploy here to keep the
+      # live search index fresh. Keep this cp list in sync with deploy.yml.
+      - name: Assemble public/
+        run: mkdir -p public && cp index.html add.html admin.html song.html auth.js profile.html leaderboard.html public/
+
+      - name: Deploy Worker
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          workingDirectory: worker
+          command: deploy
