@@ -16,15 +16,9 @@ def load_config():
 pdf_base, api_base, turnstile_site_key = load_config()
 
 songs = json.load(open(ROOT / "index.json", encoding="utf-8"))
-# flag songs whose PDF is missing (m=1 in source, or absent from local pdf/ during migration)
-have = set(os.listdir(ROOT / "pdf")) if (ROOT / "pdf").is_dir() else None
-missing = 0
-for s in songs:
-    if s.get("m"):
-        missing += 1
-    elif have is not None and s["f"] not in have:
-        s["m"] = 1
-        missing += 1
+# m=1 comes from the API (songs.missing_pdf in D1) — the DB is the only source
+# of truth so local and CI builds produce identical pages.
+missing = sum(1 for s in songs if s.get("m"))
 
 songs.sort(key=lambda e: e["t"].lower())
 data = json.dumps(songs, ensure_ascii=False, separators=(",", ":"))

@@ -29,7 +29,8 @@ CREATE TABLE IF NOT EXISTS songs (
   submitted_at TEXT NOT NULL DEFAULT (datetime('now')),
   reviewed_at TEXT,
   uploader_id INTEGER REFERENCES users(id),
-  blurb TEXT
+  blurb TEXT,
+  missing_pdf INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS comments (

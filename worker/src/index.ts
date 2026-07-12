@@ -184,17 +184,18 @@ async function nextNumericFilename(db: D1Database): Promise<string> {
 
 async function handleSongsJson(env: Env): Promise<Response> {
   const { results } = await env.DB.prepare(
-    `SELECT id, filename, title_cyr, title_lat
+    `SELECT id, filename, title_cyr, title_lat, missing_pdf
      FROM songs
      WHERE status = 'approved'
      ORDER BY title_cyr COLLATE NOCASE`
-  ).all<{ id: number; filename: string; title_cyr: string; title_lat: string | null }>();
+  ).all<{ id: number; filename: string; title_cyr: string; title_lat: string | null; missing_pdf: number }>();
 
   const songs = (results ?? []).map((r) => ({
     i: r.id,
     f: r.filename,
     t: r.title_cyr,
     l: r.title_lat ?? "",
+    ...(r.missing_pdf ? { m: 1 } : {}),
   }));
 
   return json(songs, 200, {
