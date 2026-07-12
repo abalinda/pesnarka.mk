@@ -5,6 +5,7 @@ export interface Env {
   ALLOWED_ORIGINS: string;
   TURNSTILE_SECRET_KEY: string;
   ADMIN_SECRET: string;
+  ADMIN_EMAILS: string;
   GOOGLE_CLIENT_ID: string;
   GOOGLE_CLIENT_SECRET: string;
   OAUTH_REDIRECT_BASE: string;
@@ -34,7 +35,7 @@ function json(data: unknown, status = 200, extraHeaders: Record<string, string> 
   });
 }
 
-function parseAllowedOrigins(raw: string): string[] {
+function parseList(raw: string): string[] {
   return raw
     .split(",")
     .map((o) => o.trim())
@@ -58,12 +59,17 @@ function withCors(response: Response, origin: string | null, allowed: string[]):
   return new Response(response.body, { status: response.status, headers });
 }
 
-function requireAdmin(request: Request, env: Env): Response | null {
+// Admin = valid X-Admin-Secret (break-glass/scripting) OR a session whose
+// user is flagged is_admin (set from ADMIN_EMAILS at login).
+async function isAdminRequest(request: Request, env: Env, session?: Session | null): Promise<boolean> {
   const secret = request.headers.get("X-Admin-Secret");
-  if (!secret || secret !== env.ADMIN_SECRET) {
-    return json({ error: "Unauthorized" }, 401);
-  }
-  return null;
+  if (secret && secret === env.ADMIN_SECRET) return true;
+  const s = session === undefined ? await getSession(request, env) : session;
+  return !!s?.is_admin;
+}
+
+async function requireAdmin(request: Request, env: Env): Promise<Response | null> {
+  return (await isAdminRequest(request, env)) ? null : json({ error: "Unauthorized" }, 401);
 }
 
 // ---- Auth / session helpers -------------------------------------------------
@@ -308,11 +314,17 @@ async function handleAuthCallback(request: Request, env: Env): Promise<Response>
   const picture = claims.picture ? String(claims.picture) : null;
   if (!sub) return json({ error: "Malformed id_token" }, 502);
 
+  const email = String(claims.email ?? "").toLowerCase();
+  const isAdmin =
+    claims.email_verified === true && parseList(env.ADMIN_EMAILS).map((e) => e.toLowerCase()).includes(email)
+      ? 1
+      : 0;
+
   await env.DB.prepare(
-    `INSERT INTO users (google_sub, name, avatar_url) VALUES (?, ?, ?)
-     ON CONFLICT(google_sub) DO UPDATE SET name = excluded.name, avatar_url = excluded.avatar_url`
+    `INSERT INTO users (google_sub, name, avatar_url, is_admin) VALUES (?, ?, ?, ?)
+     ON CONFLICT(google_sub) DO UPDATE SET name = excluded.name, avatar_url = excluded.avatar_url, is_admin = excluded.is_admin`
   )
-    .bind(sub, name, picture)
+    .bind(sub, name, picture, isAdmin)
     .run();
   const user = await env.DB.prepare(`SELECT id FROM users WHERE google_sub = ?`).bind(sub).first<{ id: number }>();
   if (!user) return json({ error: "User upsert failed" }, 500);
@@ -342,7 +354,7 @@ async function handleLogout(request: Request, env: Env): Promise<Response> {
 
 async function handleMe(request: Request, env: Env): Promise<Response> {
   const s = await getSession(request, env);
-  const user = s ? { id: s.user_id, name: s.name, avatar_url: s.avatar_url } : null;
+  const user = s ? { id: s.user_id, name: s.name, avatar_url: s.avatar_url, is_admin: !!s.is_admin } : null;
   return json({ user }, 200, { "Cache-Control": "no-store" });
 }
 
@@ -464,8 +476,7 @@ async function handlePostComment(request: Request, env: Env, id: number): Promis
 
 async function handleDeleteComment(request: Request, env: Env, id: number): Promise<Response> {
   const session = await getSession(request, env);
-  const adminSecret = request.headers.get("X-Admin-Secret");
-  const isAdmin = adminSecret && adminSecret === env.ADMIN_SECRET;
+  const isAdmin = await isAdminRequest(request, env, session);
 
   const row = await env.DB.prepare(
     `SELECT user_id FROM comments WHERE id = ? AND deleted_at IS NULL`
@@ -760,27 +771,27 @@ const routes: Route[] = [
   {
     method: "GET",
     pattern: /^\/api\/admin\/pending$/,
-    handler: async (req, env) => requireAdmin(req, env) ?? handleAdminPending(env),
+    handler: async (req, env) => (await requireAdmin(req, env)) ?? handleAdminPending(env),
   },
   {
     method: "GET",
     pattern: /^\/api\/admin\/comments$/,
-    handler: async (req, env) => requireAdmin(req, env) ?? handleAdminComments(env),
+    handler: async (req, env) => (await requireAdmin(req, env)) ?? handleAdminComments(env),
   },
   {
     method: "GET",
     pattern: /^\/api\/admin\/preview\/(\d+)$/,
-    handler: async (req, env, m) => requireAdmin(req, env) ?? handleAdminPreview(env, Number(m[1])),
+    handler: async (req, env, m) => (await requireAdmin(req, env)) ?? handleAdminPreview(env, Number(m[1])),
   },
   {
     method: "POST",
     pattern: /^\/api\/admin\/approve\/(\d+)$/,
-    handler: async (req, env, m) => requireAdmin(req, env) ?? handleAdminApprove(req, env, Number(m[1])),
+    handler: async (req, env, m) => (await requireAdmin(req, env)) ?? handleAdminApprove(req, env, Number(m[1])),
   },
   {
     method: "POST",
     pattern: /^\/api\/admin\/reject\/(\d+)$/,
-    handler: async (req, env, m) => requireAdmin(req, env) ?? handleAdminReject(env, Number(m[1])),
+    handler: async (req, env, m) => (await requireAdmin(req, env)) ?? handleAdminReject(env, Number(m[1])),
   },
 ];
 
@@ -797,7 +808,7 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     const origin = request.headers.get("Origin");
-    const allowed = parseAllowedOrigins(env.ALLOWED_ORIGINS);
+    const allowed = parseList(env.ALLOWED_ORIGINS);
 
     if (request.method === "OPTIONS") {
       return new Response(null, { status: 204, headers: corsHeaders(origin, allowed) });

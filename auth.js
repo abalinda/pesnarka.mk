@@ -25,6 +25,7 @@
       ? '<img class="auth-avatar" src="' + esc(user.avatar_url) + '" alt="" referrerpolicy="no-referrer">'
       : '<span class="auth-avatar auth-avatar--blank">' + esc((user.name || "?").slice(0, 1)) + "</span>";
     box.innerHTML =
+      (user.is_admin ? '<a class="auth-link" href="admin.html">Admin</a>' : "") +
       '<a class="auth-me" href="profile.html?id=' + encodeURIComponent(user.id) + '">' +
       avatar + '<span class="auth-name">' + esc(user.name) + "</span></a>" +
       '<button type="button" class="auth-out" id="authLogout">Одјави се</button>';

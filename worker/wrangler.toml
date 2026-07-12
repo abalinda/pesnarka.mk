@@ -42,6 +42,8 @@ ALLOWED_ORIGINS = "https://pesnarka.mk,http://localhost:8787,http://127.0.0.1:87
 #   https://pesnarka.mk/api/auth/callback  AND  http://localhost:8787/api/auth/callback
 GOOGLE_CLIENT_ID = "280211152115-ggvermrkidu81hs34s78ed3kfu3ugc4q.apps.googleusercontent.com"
 OAUTH_REDIRECT_BASE = "https://pesnarka.mk"
+# Google accounts granted admin (users.is_admin is set/cleared at each login).
+ADMIN_EMAILS = "mladen.tasevski@gmail.com,balinda.centar@gmail.com"
 
 # Secrets must NOT go here — use:
 #   wrangler secret put TURNSTILE_SECRET_KEY

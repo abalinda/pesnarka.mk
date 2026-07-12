@@ -4,11 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Pesnimk — Admin moderation</title>
+<script src="auth.js"></script>
 <style>
   :root{--bg:#f4f6f8;--card:#fff;--ink:#1d2433;--muted:#7a8395;--line:#dde2ea;--accent:#c4332b;--ok:#1f6b34;}
   *{box-sizing:border-box}
   body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;}
   .wrap{max-width:900px;margin:0 auto;padding:24px 16px 48px;}
+  .head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;}
   h1{font-size:22px;margin:0 0 8px;}
   .sub{color:var(--muted);font-size:13px;margin-bottom:16px;}
   .bar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px;}
@@ -28,51 +30,56 @@
 </head>
 <body>
 <div class="wrap">
-  <h1>Pending submissions</h1>
-  <p class="sub">Admin-only moderation queue. <a href="index.html">← Back to site</a></p>
-  <div class="bar">
-    <input type="password" id="secret" placeholder="Admin secret" style="flex:1;min-width:200px">
-    <input type="text" id="api" placeholder="API base URL" style="flex:2;min-width:260px">
-    <button type="button" id="load">Load pending</button>
+  <div class="head">
+    <div>
+      <h1>Pending submissions</h1>
+      <p class="sub">Admin-only moderation queue. <a href="index.html">← Back to site</a></p>
+    </div>
+    <div id="authbox"></div>
   </div>
-  <div id="err" class="err"></div>
-  <div id="list"></div>
+  <div id="gate" class="empty">Checking access…</div>
+  <div id="main" hidden>
+    <div class="bar">
+      <button type="button" id="load" class="secondary">Reload / Освежи</button>
+    </div>
+    <div id="err" class="err"></div>
+    <div id="list"></div>
 
-  <h1 style="margin-top:32px">Коментари / Comments</h1>
-  <div class="bar">
-    <button type="button" id="loadComments">Load comments / Вчитај коментари</button>
+    <h1 style="margin-top:32px">Коментари / Comments</h1>
+    <div class="bar">
+      <button type="button" id="loadComments" class="secondary">Reload / Освежи</button>
+    </div>
+    <div id="commentsList"></div>
   </div>
-  <div id="commentsList"></div>
 </div>
 
 <script>
-const secretEl = document.getElementById("secret");
-const apiEl = document.getElementById("api");
+const gateEl = document.getElementById("gate");
+const mainEl = document.getElementById("main");
 const listEl = document.getElementById("list");
 const commentsEl = document.getElementById("commentsList");
 const errEl = document.getElementById("err");
 
-const savedSecret = localStorage.getItem("pesnimk_admin_secret");
-const savedApi = localStorage.getItem("pesnimk_api_base");
-if (savedSecret) secretEl.value = savedSecret;
-if (savedApi) apiEl.value = savedApi;
-
-function headers() {
-  return { "X-Admin-Secret": secretEl.value.trim() };
-}
+window.authReady.then(user => {
+  if (!user) {
+    gateEl.innerHTML = 'Sign in required / Потребна е најава. <a href="/api/auth/login">Најави се / Sign in</a>';
+    return;
+  }
+  if (!user.is_admin) {
+    gateEl.textContent = "Not authorized — admins only. / Немате пристап.";
+    return;
+  }
+  gateEl.hidden = true;
+  mainEl.hidden = false;
+  loadPending();
+  loadComments();
+});
 
 async function loadPending() {
   errEl.textContent = "";
   listEl.innerHTML = "";
-  const api = apiEl.value.trim().replace(/\/$/, "");
-  if (!api || !secretEl.value.trim()) {
-    errEl.textContent = "Enter API base URL and admin secret.";
-    return;
-  }
-  localStorage.setItem("pesnimk_admin_secret", secretEl.value.trim());
-  localStorage.setItem("pesnimk_api_base", api);
 
-  const resp = await fetch(api + "/api/admin/pending", { headers: headers() });
+  const resp = await fetch("/api/admin/pending");
   const data = await resp.json().catch(() => ({}));
   if (!resp.ok) {
     errEl.textContent = data.error || ("Failed (" + resp.status + ")");
@@ -102,10 +109,9 @@ async function loadPending() {
     btn.addEventListener("click", async () => {
       const card = btn.closest(".card");
       const id = card.dataset.id;
-      const api = apiEl.value.trim().replace(/\/$/, "");
       btn.disabled = true;
       try {
-        const resp = await fetch(api + "/api/admin/preview/" + id, { headers: headers() });
+        const resp = await fetch("/api/admin/preview/" + id);
         if (!resp.ok) {
           const data = await resp.json().catch(() => ({}));
           errEl.textContent = data.error || "Preview failed";
@@ -131,15 +137,13 @@ async function loadPending() {
 async function act(btn, kind) {
   const card = btn.closest(".card");
   const id = card.dataset.id;
-  const api = apiEl.value.trim().replace(/\/$/, "");
   const filename = card.querySelector("[data-filename]")?.value.trim();
-  const url = api + "/api/admin/" + kind + "/" + id;
-  const opts = { method: "POST", headers: { ...headers(), "Content-Type": "application/json" } };
+  const opts = { method: "POST", headers: { "Content-Type": "application/json" } };
   if (kind === "approve" && filename) opts.body = JSON.stringify({ filename });
 
   btn.disabled = true;
   try {
-    const resp = await fetch(url, opts);
+    const resp = await fetch("/api/admin/" + kind + "/" + id, opts);
     const data = await resp.json().catch(() => ({}));
     if (!resp.ok) {
       errEl.textContent = data.error || (kind + " failed");
@@ -159,15 +163,8 @@ async function act(btn, kind) {
 async function loadComments() {
   errEl.textContent = "";
   commentsEl.innerHTML = "";
-  const api = apiEl.value.trim().replace(/\/$/, "");
-  if (!api || !secretEl.value.trim()) {
-    errEl.textContent = "Enter API base URL and admin secret.";
-    return;
-  }
-  localStorage.setItem("pesnimk_admin_secret", secretEl.value.trim());
-  localStorage.setItem("pesnimk_api_base", api);
 
-  const resp = await fetch(api + "/api/admin/comments", { headers: headers() });
+  const resp = await fetch("/api/admin/comments");
   const data = await resp.json().catch(() => ({}));
   if (!resp.ok) {
     errEl.textContent = data.error || ("Failed (" + resp.status + ")");
@@ -195,10 +192,9 @@ async function loadComments() {
     btn.addEventListener("click", async () => {
       const card = btn.closest(".card");
       const id = card.dataset.id;
-      const api = apiEl.value.trim().replace(/\/$/, "");
       btn.disabled = true;
       try {
-        const resp = await fetch(api + "/api/comments/" + id, { method: "DELETE", headers: headers() });
+        const resp = await fetch("/api/comments/" + id, { method: "DELETE" });
         if (!resp.ok) {
           const data = await resp.json().catch(() => ({}));
           errEl.textContent = data.error || "Delete failed";
