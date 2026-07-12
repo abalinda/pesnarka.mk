@@ -25,3 +25,6 @@ worker/import_songs.sql
 worker/.dev.vars
 .env*
 !.env*.example
+
+# Built static web-root served by the Worker (assembled at deploy time)
+/public/
