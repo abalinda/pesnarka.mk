@@ -40,7 +40,7 @@ ALLOWED_ORIGINS = "https://pesnarka.mk,http://localhost:8787,http://127.0.0.1:87
 # Google OAuth (public config). Replace with the real client id after creating a
 # Web-application OAuth client with redirect URIs:
 #   https://pesnarka.mk/api/auth/callback  AND  http://localhost:8787/api/auth/callback
-GOOGLE_CLIENT_ID = "REPLACE_WITH_GOOGLE_CLIENT_ID.apps.googleusercontent.com"
+GOOGLE_CLIENT_ID = "280211152115-ggvermrkidu81hs34s78ed3kfu3ugc4q.apps.googleusercontent.com"
 OAUTH_REDIRECT_BASE = "https://pesnarka.mk"
 
 # Secrets must NOT go here — use:
