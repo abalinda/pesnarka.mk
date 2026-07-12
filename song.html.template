@@ -75,7 +75,6 @@
   h2.h{font-size:16px;margin:0 0 4px;}
   #comments{margin-top:10px;}
   .comment{display:flex;gap:10px;padding:12px 0;border-top:1px solid var(--line);}
-  .comment:first-child{border-top:0;padding-top:2px;}
   .avatar{flex:0 0 auto;width:34px;height:34px;border-radius:50%;object-fit:cover;background:var(--hover);}
   .avatar.ph{display:flex;align-items:center;justify-content:center;font-weight:700;
     color:var(--accent);border:1px solid var(--line);font-size:14px;}
@@ -90,6 +89,30 @@
   .del:hover{color:var(--accent);}
   .del[disabled]{opacity:.5;cursor:default;}
   .cempty{color:var(--muted);font-size:14px;padding:6px 0;}
+
+  /* uploader */
+  .uprow{display:flex;align-items:center;gap:8px;margin-top:14px;font-size:13px;color:var(--muted);}
+  .uprow .avatar{width:26px;height:26px;font-size:12px;}
+  .uprow a{font-weight:600;text-decoration:none;}
+
+  /* threads + votes */
+  .votes{flex:0 0 auto;display:flex;flex-direction:column;align-items:center;gap:1px;width:24px;padding-top:2px;}
+  .vbtn{border:0;background:transparent;cursor:pointer;font-size:13px;line-height:1;color:var(--muted);padding:2px;}
+  .vbtn.up.on{color:var(--accent);}
+  .vbtn.down.on{color:#3b6ea5;}
+  .votes .score{font-size:12.5px;font-weight:700;}
+  .cthread{border-top:1px solid var(--line);}
+  .cthread:first-child{border-top:0;}
+  .cthread .comment{border-top:0;}
+  .replies{margin-left:34px;border-left:2px solid var(--line);padding-left:10px;}
+  .replies .comment{border-top:1px dashed var(--line);}
+  .replies .comment:first-child{border-top:0;}
+  .reply-btn{border:0;background:transparent;color:var(--muted);font-size:12.5px;font-weight:600;cursor:pointer;padding:0;margin-top:4px;display:block;}
+  .reply-btn:hover{color:var(--accent);}
+  .rform{margin:6px 0 10px;}
+  .rform textarea{width:100%;font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:8px;resize:vertical;min-height:54px;background:#fff;color:var(--ink);}
+  .rform textarea:focus{outline:0;border-color:var(--accent2);}
+  .tomb{color:var(--muted);font-style:italic;}
 
   #cform{margin-top:16px;}
   #cform textarea{width:100%;font:inherit;padding:10px 12px;border:1px solid var(--line);
@@ -165,26 +188,77 @@ const id = new URLSearchParams(location.search).get("id");
   render(data, me);
 })();
 
-function commentHTML(c, me){
-  const u = c.user || {};
-  const name = esc(u.name || "—");
-  const avatar = u.avatar_url
+function avatarHTML(u){
+  return u.avatar_url
     ? '<img class="avatar" src="' + esc(u.avatar_url) + '" alt="" referrerpolicy="no-referrer" onerror="this.style.display=\'none\'">'
     : '<div class="avatar ph">' + esc((String(u.name || "?").trim().charAt(0) || "?").toUpperCase()) + '</div>';
+}
+
+function commentHTML(c, me, topId){
+  if(c.deleted){
+    return '<div class="comment" data-cid="' + esc(String(c.id)) + '">' +
+      '<div class="cbody-wrap"><div class="ctext tomb">[избришан коментар / deleted comment]</div></div></div>';
+  }
+  const u = c.user || {};
   const date = c.created_at
     ? '<span class="cdate">' + esc(String(c.created_at).replace("T", " ").slice(0, 16)) + '</span>'
     : "";
   const del = (me && u.id != null && String(u.id) === String(me.id))
     ? '<button type="button" class="del" title="Избриши / Delete" aria-label="Delete comment">×</button>'
     : "";
+  const reply = me
+    ? '<button type="button" class="reply-btn" data-parent="' + topId + '">Одговори / Reply</button>'
+    : "";
+  const rail =
+    '<div class="votes">' +
+      '<button type="button" class="vbtn up' + (c.my_vote === 1 ? ' on' : '') + '" aria-label="Upvote">▲</button>' +
+      '<span class="score">' + (c.score || 0) + '</span>' +
+      '<button type="button" class="vbtn down' + (c.my_vote === -1 ? ' on' : '') + '" aria-label="Downvote">▼</button>' +
+    '</div>';
   return '<div class="comment" data-cid="' + esc(String(c.id)) + '">' +
-      avatar +
-      '<div class="cbody-wrap">' +
-        del +
-        '<div class="cmeta"><a href="profile.html?id=' + encodeURIComponent(u.id) + '">' + name + '</a>' + date + '</div>' +
-        '<div class="ctext">' + esc(c.body) + '</div>' +
+      rail + avatarHTML(u) +
+      '<div class="cbody-wrap">' + del +
+        '<div class="cmeta"><a href="profile.html?id=' + encodeURIComponent(u.id) + '">' + esc(u.name || "—") + '</a>' + date + '</div>' +
+        '<div class="ctext">' + esc(c.body) + '</div>' + reply +
       '</div>' +
     '</div>';
+}
+
+function threadsHTML(list, me){
+  const tops = [], byId = {};
+  (list || []).forEach(function(c){
+    if(c.parent_id == null){ c.replies = []; byId[c.id] = c; tops.push(c); }
+  });
+  (list || []).forEach(function(c){
+    if(c.parent_id != null && byId[c.parent_id]) byId[c.parent_id].replies.push(c);
+  });
+  // reddit logic: best first (ties oldest-first); replies stay chronological
+  tops.sort(function(a, b){
+    return (b.score || 0) - (a.score || 0) ||
+      String(a.created_at || "").localeCompare(String(b.created_at || ""));
+  });
+  if(!tops.length) return '<div class="cempty" id="cempty">Сè уште нема коментари / No comments yet</div>';
+  return tops.map(function(t){
+    return '<div class="cthread" data-top="' + t.id + '">' +
+      commentHTML(t, me, t.id) +
+      (t.replies.length
+        ? '<div class="replies">' + t.replies.map(function(r){ return commentHTML(r, me, t.id); }).join("") + '</div>'
+        : '') +
+    '</div>';
+  }).join("");
+}
+
+function commentsCardInner(data, me){
+  const commentForm = me
+    ? '<form id="cform">' +
+        '<textarea id="cbody" maxlength="2000" placeholder="Напишете коментар… / Write a comment…"></textarea>' +
+        '<div class="cform-row"><span class="cformmsg" id="cformmsg"></span>' +
+        '<button type="submit" class="btn" id="csend">Објави / Post</button></div>' +
+      '</form>'
+    : '<p class="signin-note"><a href="/api/auth/login">Најавете се за да коментирате / Sign in to comment</a></p>';
+  return '<h2 class="h">Коментари / Comments</h2>' +
+    '<div id="comments">' + threadsHTML(data.comments, me) + '</div>' +
+    commentForm;
 }
 
 function render(data, me){
@@ -209,24 +283,15 @@ function render(data, me){
     : "";
 
   const uploader = s.uploader
-    ? '<div class="uploader">Прикачил / Uploaded by: ' +
-        '<a href="profile.html?id=' + encodeURIComponent(s.uploader.id) + '">' + esc(s.uploader.name) + '</a></div>'
+    ? '<div class="uprow">' + avatarHTML(s.uploader) +
+        '<span>Прикачил / Uploaded by: ' +
+        '<a href="profile.html?id=' + encodeURIComponent(s.uploader.id) + '">' + esc(s.uploader.name) + '</a></span>' +
+      '</div>'
     : "";
 
   const starBtns = [1,2,3,4,5].map(function(v){
     return '<button type="button" class="star" data-v="' + v + '" aria-label="Rate ' + v + '">★</button>';
   }).join("");
-
-  const comments = (data.comments || []).map(function(c){ return commentHTML(c, me); }).join("")
-    || '<div class="cempty" id="cempty">Сè уште нема коментари / No comments yet</div>';
-
-  const commentForm = me
-    ? '<form id="cform">' +
-        '<textarea id="cbody" maxlength="2000" placeholder="Напишете коментар… / Write a comment…"></textarea>' +
-        '<div class="cform-row"><span class="cformmsg" id="cformmsg"></span>' +
-        '<button type="submit" class="btn" id="csend">Објави / Post</button></div>' +
-      '</form>'
-    : '<p class="signin-note"><a href="/api/auth/login">Најавете се за да коментирате / Sign in to comment</a></p>';
 
   main.innerHTML =
     '<div class="card">' +
@@ -244,11 +309,7 @@ function render(data, me){
           '<span class="heart">♡</span><span id="favcount">0</span></button>' +
       '</div>' +
     '</div>' +
-    '<div class="card">' +
-      '<h2 class="h">Коментари / Comments</h2>' +
-      '<div id="comments">' + comments + '</div>' +
-      commentForm +
-    '</div>';
+    '<div class="card" id="ccard">' + commentsCardInner(data, me) + '</div>';
 
   wireRating(s, mine, me);
   wireFavorite(s, mine, me);
@@ -334,27 +395,101 @@ function wireFavorite(s, mine, me){
 }
 
 /* ---------- comments ---------- */
+async function refreshComments(me){
+  try{
+    const r = await fetch("/api/song/" + id);
+    if(!r.ok) return;
+    const d = await r.json();
+    document.getElementById("ccard").innerHTML = commentsCardInner(d, me);
+    wireComments(me);   // old listeners died with the replaced nodes
+  }catch(_){}
+}
+
+function openReplyForm(parentId, me){
+  const old = document.querySelector(".rform");
+  if(old) old.remove();
+  const thread = document.querySelector('.cthread[data-top="' + parentId + '"]');
+  if(!thread) return;
+  thread.insertAdjacentHTML("beforeend",
+    '<form class="rform">' +
+      '<textarea maxlength="2000" placeholder="Напишете одговор… / Write a reply…"></textarea>' +
+      '<div class="cform-row"><span class="cformmsg"></span>' +
+      '<button type="submit" class="btn">Одговори / Reply</button></div>' +
+    '</form>');
+  const f = thread.querySelector(".rform");
+  f.querySelector("textarea").focus();
+  f.addEventListener("submit", async function(e){
+    e.preventDefault();
+    const body = f.querySelector("textarea").value.trim();
+    if(!body) return;
+    const sb = f.querySelector("button[type=submit]");
+    sb.disabled = true;
+    try{
+      const r = await fetch("/api/song/" + id + "/comments", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ body: body, parent_id: Number(parentId) })
+      });
+      if(r.status === 201){ refreshComments(me); return; }
+      const d = await r.json().catch(function(){ return {}; });
+      f.querySelector(".cformmsg").textContent =
+        r.status === 429 ? "Премногу коментари, обидете се подоцна / Too many comments, try later"
+                         : (d.error || "Грешка / Error (" + r.status + ")");
+    }catch(_){
+      f.querySelector(".cformmsg").textContent = "Мрежна грешка / Network error";
+    }finally{
+      sb.disabled = false;
+    }
+  });
+}
+
 function wireComments(me){
   const box = document.getElementById("comments");
 
-  function maybeEmpty(){
-    if(!box.querySelector(".comment")){
-      box.innerHTML = '<div class="cempty" id="cempty">Сè уште нема коментари / No comments yet</div>';
-    }
-  }
-
-  // delete (delegated; only own comments carry a .del button)
   box.addEventListener("click", async function(e){
-    const btn = e.target.closest(".del"); if(!btn) return;
-    const wrap = btn.closest(".comment");
-    const cid = wrap && wrap.dataset.cid;
-    if(!cid) return;
-    btn.disabled = true;
-    try{
-      const r = await fetch("/api/comments/" + encodeURIComponent(cid), { method: "DELETE" });
-      if(r.ok){ wrap.remove(); maybeEmpty(); }
-      else { btn.disabled = false; }
-    }catch(_){ btn.disabled = false; }
+    // votes
+    const v = e.target.closest(".vbtn");
+    if(v){
+      if(!me){ location.href = "/api/auth/login"; return; }
+      const rail = v.closest(".votes");
+      const wrap = v.closest(".comment");
+      const cid = wrap && wrap.dataset.cid;
+      if(!cid) return;
+      const cur = rail.querySelector(".vbtn.up").classList.contains("on") ? 1
+                : rail.querySelector(".vbtn.down").classList.contains("on") ? -1 : 0;
+      const dir = v.classList.contains("up") ? 1 : -1;
+      const next = cur === dir ? 0 : dir;   // reddit logic: same again = unvote, other = switch
+      try{
+        const r = await fetch("/api/comments/" + encodeURIComponent(cid) + "/vote", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ value: next })
+        });
+        if(!r.ok) return;
+        const d = await r.json();
+        rail.querySelector(".score").textContent = d.score;
+        rail.querySelector(".vbtn.up").classList.toggle("on", d.my_vote === 1);
+        rail.querySelector(".vbtn.down").classList.toggle("on", d.my_vote === -1);
+      }catch(_){}
+      return;
+    }
+    // delete (own comments only carry the button); refresh handles tombstones
+    const btn = e.target.closest(".del");
+    if(btn){
+      const wrap = btn.closest(".comment");
+      const cid = wrap && wrap.dataset.cid;
+      if(!cid) return;
+      btn.disabled = true;
+      try{
+        const r = await fetch("/api/comments/" + encodeURIComponent(cid), { method: "DELETE" });
+        if(r.ok) refreshComments(me);
+        else btn.disabled = false;
+      }catch(_){ btn.disabled = false; }
+      return;
+    }
+    // reply
+    const rb = e.target.closest(".reply-btn");
+    if(rb){ openReplyForm(rb.dataset.parent, me); return; }
   });
 
   const form = document.getElementById("cform");
@@ -376,11 +511,8 @@ function wireComments(me){
         body: JSON.stringify({ body: body })
       });
       if(r.status === 201){
-        const c = await r.json();
-        const empty = document.getElementById("cempty");
-        if(empty) empty.remove();
-        box.insertAdjacentHTML("beforeend", commentHTML(c, me));
-        bodyEl.value = "";
+        refreshComments(me);   // re-render rebuilds (and clears) the form
+        return;
       } else if(r.status === 429){
         msgEl.textContent = "Премногу коментари, обидете се подоцна / Too many comments, try later";
       } else if(r.status === 400){
