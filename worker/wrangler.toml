@@ -1,6 +1,10 @@
 name = "pesnimk-api"
 main = "src/index.ts"
 compatibility_date = "2024-09-23"
+# Not a secret (an account identifier). Set so CI tokens that are account-scoped
+# don't need to call /memberships to resolve the account — required for the
+# API token used by the deploy/preview workflows.
+account_id = "126835613e543699959acb36256552dd"
 # Off: the site must only be reachable at pesnarka.mk so session cookies never
 # exist on a *.workers.dev origin. Local dev uses `npm run dev` on localhost.
 workers_dev = false
