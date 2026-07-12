@@ -37,7 +37,13 @@
   .num{flex:0 0 auto;font-variant-numeric:tabular-nums;color:var(--muted);font-size:12px;min-width:42px;}
   .txt{flex:1;min-width:0;}
   .cyr{font-size:16.5px;font-weight:600;}
+  .songlink{color:inherit;text-decoration:none;}
+  .songlink:hover{text-decoration:underline;}
   .lat{font-size:12.5px;color:var(--muted);margin-top:1px;}
+  li.samplehdr{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;
+    color:var(--muted);font-size:12.5px;padding:2px 2px 8px;}
+  li.samplehdr a{color:var(--accent);font-weight:600;text-decoration:none;}
+  li.samplehdr a:hover{text-decoration:underline;}
   .cyr mark,.lat mark{background:#ffe9a8;color:inherit;border-radius:3px;padding:0 1px;}
   a.open{flex:0 0 auto;text-decoration:none;font-size:13px;font-weight:600;color:#fff;background:var(--accent);
     padding:7px 12px;border-radius:8px;white-space:nowrap;}
@@ -48,12 +54,14 @@
   footer a{color:var(--muted);}
   @media(max-width:520px){.num{display:none}.cyr{font-size:15px}h1{font-size:19px}}
 </style>
+<script src="auth.js"></script>
 </head>
 <body>
 <header>
   <h1>Македонски народни песни со ноти</h1>
   <div class="sub">Macedonian folk songs with sheet music · <span id="total"></span> songs</div>
-  <div class="toplinks"><a href="add.html">Додади песна / Add a song</a></div>
+  <div class="toplinks"><a href="add.html">Додади песна / Add a song</a> · <a href="leaderboard.html">Топ приложници / Leaderboard</a></div>
+  <div class="toplinks" style="margin-top:8px"><span id="authbox"></span></div>
 </header>
 <div class="wrap">
   <div class="searchbar">
@@ -110,32 +118,51 @@ function hi(text, raw){
   }catch(e){ return t; }
 }
 
-function render(rows, raw){
-  if(!rows.length){ listEl.innerHTML=""; emptyEl.hidden=false; return; }
-  emptyEl.hidden=true;
-  const frag = rows.map((s,i)=>
-    `<li class="row">
+function rowHtml(s, i, raw){
+  return `<li class="row">
        <span class="num">${i+1}</span>
        <div class="txt">
-         <div class="cyr">${hi(s.t,raw)}</div>
+         <div class="cyr">${s.i ? `<a class="songlink" href="song.html?id=${s.i}">${hi(s.t,raw)}</a>` : hi(s.t,raw)}</div>
          <div class="lat">${hi(s.l,raw)}</div>
        </div>
        ${s.m ? '<span class="open na" title="PDF not available">нема</span>' : `<a class="open" href="${PDFDIR}${s.f}" target="_blank" rel="noopener">Ноти ↗</a>`}
-     </li>`).join("");
-  listEl.innerHTML = frag;
+     </li>`;
+}
+
+function render(rows, raw){
+  if(!rows.length){ listEl.innerHTML=""; emptyEl.hidden=false; return; }
+  emptyEl.hidden=true;
+  listEl.innerHTML = rows.map((s,i)=>rowHtml(s,i,raw)).join("");
+}
+
+// Empty-query view: a tiny random sample instead of all ~1350 rows, so first
+// paint stays cheap. Typing filters the full in-memory corpus as before.
+const SAMPLE = [...SONGS].sort(() => 0.5 - Math.random()).slice(0, 7);
+let showAll = false;
+
+function renderSamples(){
+  emptyEl.hidden = true;
+  const hdr = `<li class="samplehdr"><span>Примери · Examples</span>`
+    + `<a href="#" id="showall">Прикажи ги сите ${SONGS.length} песни / Show all ${SONGS.length}</a></li>`;
+  listEl.innerHTML = hdr + SAMPLE.map((s,i)=>rowHtml(s,i,"")).join("");
+  document.getElementById("showall").addEventListener("click", e => {
+    e.preventDefault(); showAll = true; countEl.textContent = SONGS.length + " songs"; render(SONGS, "");
+  });
 }
 
 function run(){
   const raw = qEl.value.trim();
   clearEl.style.display = raw ? "block" : "none";
   const key = canon(raw);
-  let rows;
-  if(!key){ rows = SONGS; }
-  else {
-    const terms = key.split(/\s+/).filter(Boolean);
-    rows = SONGS.filter(s => terms.every(t => s.k.includes(t)));
+  if(!key){
+    countEl.textContent = SONGS.length + " songs";
+    if(showAll) render(SONGS, ""); else renderSamples();
+    return;
   }
-  countEl.textContent = raw ? (rows.length + " of " + SONGS.length) : SONGS.length + " songs";
+  showAll = false;               // typing resets; clearing the box returns to the sample
+  const terms = key.split(/\s+/).filter(Boolean);
+  const rows = SONGS.filter(s => terms.every(t => s.k.includes(t)));
+  countEl.textContent = rows.length + " of " + SONGS.length;
   render(rows, raw);
 }
 

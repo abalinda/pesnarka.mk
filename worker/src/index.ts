@@ -5,9 +5,15 @@ export interface Env {
   ALLOWED_ORIGINS: string;
   TURNSTILE_SECRET_KEY: string;
   ADMIN_SECRET: string;
+  GOOGLE_CLIENT_ID: string;
+  GOOGLE_CLIENT_SECRET: string;
+  OAUTH_REDIRECT_BASE: string;
 }
 
 const MAX_PDF_BYTES = 15 * 1024 * 1024; // 15 MB
+const MAX_COMMENT_LEN = 2000;
+const COMMENTS_PER_HOUR = 10;
+const SESSION_MAX_AGE = 90 * 24 * 3600; // 90 days in seconds
 
 type SongRow = {
   id: number;
@@ -39,8 +45,9 @@ function corsHeaders(origin: string | null, allowed: string[]): Record<string, s
   if (!origin || !allowed.includes(origin)) return {};
   return {
     "Access-Control-Allow-Origin": origin,
-    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+    "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
     "Access-Control-Allow-Headers": "Content-Type, X-Admin-Secret",
+    "Access-Control-Allow-Credentials": "true",
     "Access-Control-Max-Age": "86400",
   };
 }
@@ -57,6 +64,73 @@ function requireAdmin(request: Request, env: Env): Response | null {
     return json({ error: "Unauthorized" }, 401);
   }
   return null;
+}
+
+// ---- Auth / session helpers -------------------------------------------------
+
+function parseCookies(request: Request): Record<string, string> {
+  const out: Record<string, string> = {};
+  const header = request.headers.get("Cookie");
+  if (!header) return out;
+  for (const part of header.split("; ")) {
+    const eq = part.indexOf("=");
+    if (eq === -1) continue;
+    out[part.slice(0, eq)] = part.slice(eq + 1);
+  }
+  return out;
+}
+
+async function sha256hex(s: string): Promise<string> {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function newToken(): string {
+  return [...crypto.getRandomValues(new Uint8Array(32))].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function sessionCookie(token: string, maxAge: number): string {
+  return `session=${token}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${maxAge}`;
+}
+
+type Session = { user_id: number; name: string; avatar_url: string | null; is_admin: number };
+
+async function getSession(request: Request, env: Env): Promise<Session | null> {
+  const token = parseCookies(request).session;
+  if (!token) return null;
+  const hash = await sha256hex(token);
+  const row = await env.DB.prepare(
+    `SELECT s.user_id, u.name, u.avatar_url, u.is_admin
+     FROM sessions s JOIN users u ON u.id = s.user_id
+     WHERE s.token_hash = ? AND s.expires_at > datetime('now')`
+  )
+    .bind(hash)
+    .first<Session>();
+  // ponytail: opportunistic GC on ~1% of authed calls; a cron would be tidier but this is free
+  if (Math.random() < 0.01) {
+    await env.DB.prepare(`DELETE FROM sessions WHERE expires_at < datetime('now')`).run();
+  }
+  return row ?? null;
+}
+
+// base64url JWT payload → object. TextDecoder (not bare atob) so UTF-8 names (Cyrillic) survive.
+function decodeJwtPayload(jwt: string): Record<string, unknown> {
+  const seg = jwt.split(".")[1] ?? "";
+  let b64 = seg.replace(/-/g, "+").replace(/_/g, "/");
+  const pad = b64.length % 4;
+  if (pad) b64 += "=".repeat(4 - pad);
+  const bin = atob(b64);
+  const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+  return JSON.parse(new TextDecoder().decode(bytes));
+}
+
+function badgesFor(uploads: number, comments: number): string[] {
+  const b: string[] = [];
+  if (uploads >= 1) b.push("first_upload");
+  if (uploads >= 10) b.push("contributor");
+  if (uploads >= 50) b.push("archivist");
+  if (comments >= 10) b.push("commenter");
+  return b;
 }
 
 async function verifyTurnstile(token: string, env: Env, remoteIp?: string | null): Promise<boolean> {
@@ -102,13 +176,14 @@ async function nextNumericFilename(db: D1Database): Promise<string> {
 
 async function handleSongsJson(env: Env): Promise<Response> {
   const { results } = await env.DB.prepare(
-    `SELECT filename, title_cyr, title_lat
+    `SELECT id, filename, title_cyr, title_lat
      FROM songs
      WHERE status = 'approved'
      ORDER BY title_cyr COLLATE NOCASE`
-  ).all<{ filename: string; title_cyr: string; title_lat: string | null }>();
+  ).all<{ id: number; filename: string; title_cyr: string; title_lat: string | null }>();
 
   const songs = (results ?? []).map((r) => ({
+    i: r.id,
     f: r.filename,
     t: r.title_cyr,
     l: r.title_lat ?? "",
@@ -124,6 +199,8 @@ async function handleSubmit(request: Request, env: Env): Promise<Response> {
   if (!contentType.includes("multipart/form-data")) {
     return json({ error: "Expected multipart/form-data" }, 400);
   }
+
+  const session = await getSession(request, env);
 
   let form: FormData;
   try {
@@ -167,10 +244,10 @@ async function handleSubmit(request: Request, env: Env): Promise<Response> {
 
   try {
     await env.DB.prepare(
-      `INSERT INTO songs (filename, title_cyr, title_lat, status, pending_key, contact)
-       VALUES (?, ?, ?, 'pending', ?, ?)`
+      `INSERT INTO songs (filename, title_cyr, title_lat, status, pending_key, contact, uploader_id)
+       VALUES (?, ?, ?, 'pending', ?, ?, ?)`
     )
-      .bind(provisionalFilename, titleCyr, titleLat || null, pendingKey, contact || null)
+      .bind(provisionalFilename, titleCyr, titleLat || null, pendingKey, contact || null, session?.user_id ?? null)
       .run();
   } catch (err) {
     await env.BUCKET.delete(pendingKey);
@@ -179,6 +256,362 @@ async function handleSubmit(request: Request, env: Env): Promise<Response> {
 
   return json({ ok: true, message: "Submission received and pending review." }, 201);
 }
+
+// ---- OAuth ------------------------------------------------------------------
+
+async function handleAuthLogin(_request: Request, env: Env): Promise<Response> {
+  const state = crypto.randomUUID();
+  const params = new URLSearchParams({
+    client_id: env.GOOGLE_CLIENT_ID,
+    redirect_uri: `${env.OAUTH_REDIRECT_BASE}/api/auth/callback`,
+    response_type: "code",
+    scope: "openid email profile",
+    state,
+  });
+  return new Response(null, {
+    status: 302,
+    headers: {
+      Location: `https://accounts.google.com/o/oauth2/v2/auth?${params}`,
+      "Set-Cookie": `oauth_state=${state}; HttpOnly; Secure; SameSite=Lax; Path=/api/auth; Max-Age=600`,
+    },
+  });
+}
+
+async function handleAuthCallback(request: Request, env: Env): Promise<Response> {
+  const url = new URL(request.url);
+  const code = url.searchParams.get("code");
+  const state = url.searchParams.get("state");
+  const stateCookie = parseCookies(request).oauth_state;
+  if (!code || !state || !stateCookie || state !== stateCookie) {
+    return json({ error: "Invalid OAuth state" }, 403);
+  }
+
+  const tokenResp = await fetch("https://oauth2.googleapis.com/token", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      code,
+      client_id: env.GOOGLE_CLIENT_ID,
+      client_secret: env.GOOGLE_CLIENT_SECRET,
+      redirect_uri: `${env.OAUTH_REDIRECT_BASE}/api/auth/callback`,
+      grant_type: "authorization_code",
+    }),
+  });
+  if (!tokenResp.ok) return json({ error: "Token exchange failed" }, 502);
+  const tokens = (await tokenResp.json()) as { id_token?: string };
+  if (!tokens.id_token) return json({ error: "No id_token from Google" }, 502);
+
+  // ponytail: id_token from Google's own token endpoint over TLS; skip JWKS signature verification
+  const claims = decodeJwtPayload(tokens.id_token);
+  const sub = String(claims.sub ?? "");
+  const name = String(claims.name ?? claims.email ?? "Anonymous");
+  const picture = claims.picture ? String(claims.picture) : null;
+  if (!sub) return json({ error: "Malformed id_token" }, 502);
+
+  await env.DB.prepare(
+    `INSERT INTO users (google_sub, name, avatar_url) VALUES (?, ?, ?)
+     ON CONFLICT(google_sub) DO UPDATE SET name = excluded.name, avatar_url = excluded.avatar_url`
+  )
+    .bind(sub, name, picture)
+    .run();
+  const user = await env.DB.prepare(`SELECT id FROM users WHERE google_sub = ?`).bind(sub).first<{ id: number }>();
+  if (!user) return json({ error: "User upsert failed" }, 500);
+
+  const token = newToken();
+  await env.DB.prepare(
+    `INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, datetime('now', '+90 days'))`
+  )
+    .bind(await sha256hex(token), user.id)
+    .run();
+
+  const headers = new Headers({ Location: "/" });
+  headers.append("Set-Cookie", sessionCookie(token, SESSION_MAX_AGE));
+  headers.append("Set-Cookie", `oauth_state=; HttpOnly; Secure; SameSite=Lax; Path=/api/auth; Max-Age=0`);
+  return new Response(null, { status: 302, headers });
+}
+
+async function handleLogout(request: Request, env: Env): Promise<Response> {
+  const token = parseCookies(request).session;
+  if (token) {
+    await env.DB.prepare(`DELETE FROM sessions WHERE token_hash = ?`).bind(await sha256hex(token)).run();
+  }
+  return json({ ok: true }, 200, {
+    "Set-Cookie": `session=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0`,
+  });
+}
+
+async function handleMe(request: Request, env: Env): Promise<Response> {
+  const s = await getSession(request, env);
+  const user = s ? { id: s.user_id, name: s.name, avatar_url: s.avatar_url } : null;
+  return json({ user }, 200, { "Cache-Control": "no-store" });
+}
+
+// ---- Song page + comments ---------------------------------------------------
+
+async function handleSong(request: Request, env: Env, id: number): Promise<Response> {
+  const [songRes, ratingRes, favRes, commentsRes] = await env.DB.batch([
+    env.DB.prepare(
+      `SELECT s.id, s.filename, s.title_cyr, s.title_lat, s.blurb, s.uploader_id, u.name AS uploader_name
+       FROM songs s LEFT JOIN users u ON u.id = s.uploader_id
+       WHERE s.id = ? AND s.status = 'approved'`
+    ).bind(id),
+    env.DB.prepare(`SELECT AVG(value) AS avg, COUNT(*) AS n FROM ratings WHERE song_id = ?`).bind(id),
+    env.DB.prepare(`SELECT COUNT(*) AS n FROM favorites WHERE song_id = ?`).bind(id),
+    env.DB.prepare(
+      `SELECT c.id, c.body, c.created_at, u.id AS user_id, u.name, u.avatar_url
+       FROM comments c JOIN users u ON u.id = c.user_id
+       WHERE c.song_id = ? AND c.deleted_at IS NULL
+       ORDER BY c.created_at ASC LIMIT 200`
+    ).bind(id),
+  ]);
+
+  const songRow = (songRes.results?.[0] ?? null) as
+    | {
+        id: number;
+        filename: string;
+        title_cyr: string;
+        title_lat: string | null;
+        blurb: string | null;
+        uploader_id: number | null;
+        uploader_name: string | null;
+      }
+    | null;
+  if (!songRow) return json({ error: "Song not found" }, 404, { "Cache-Control": "no-store" });
+
+  const rating = (ratingRes.results?.[0] ?? {}) as { avg: number | null; n: number };
+  const fav = (favRes.results?.[0] ?? {}) as { n: number };
+
+  const comments = (commentsRes.results ?? []).map((c: any) => ({
+    id: c.id,
+    user: { id: c.user_id, name: c.name, avatar_url: c.avatar_url },
+    body: c.body,
+    created_at: c.created_at,
+  }));
+
+  let me: { rating: number | null; favorited: boolean } | null = null;
+  const session = await getSession(request, env);
+  if (session) {
+    const [myRating, myFav] = await env.DB.batch([
+      env.DB.prepare(`SELECT value FROM ratings WHERE song_id = ? AND user_id = ?`).bind(id, session.user_id),
+      env.DB.prepare(`SELECT 1 AS x FROM favorites WHERE song_id = ? AND user_id = ?`).bind(id, session.user_id),
+    ]);
+    me = {
+      rating: ((myRating.results?.[0] as { value?: number } | undefined)?.value) ?? null,
+      favorited: (myFav.results?.length ?? 0) > 0,
+    };
+  }
+
+  return json(
+    {
+      song: {
+        id: songRow.id,
+        f: songRow.filename,
+        t: songRow.title_cyr,
+        l: songRow.title_lat ?? "",
+        blurb: songRow.blurb,
+        uploader: songRow.uploader_id ? { id: songRow.uploader_id, name: songRow.uploader_name } : null,
+        avg_rating: rating.avg,
+        rating_count: rating.n,
+        favorite_count: fav.n,
+      },
+      comments,
+      me,
+    },
+    200,
+    { "Cache-Control": "no-store" }
+  );
+}
+
+async function songIsApproved(env: Env, id: number): Promise<boolean> {
+  const row = await env.DB.prepare(`SELECT 1 AS x FROM songs WHERE id = ? AND status = 'approved'`).bind(id).first();
+  return !!row;
+}
+
+async function handlePostComment(request: Request, env: Env, id: number): Promise<Response> {
+  const session = await getSession(request, env);
+  if (!session) return json({ error: "Sign in required" }, 401);
+
+  const payload = (await request.json().catch(() => ({}))) as { body?: unknown };
+  const body = String(payload.body ?? "").trim();
+  if (!body) return json({ error: "Comment is empty" }, 400);
+  if (body.length > MAX_COMMENT_LEN) return json({ error: `Comment too long (max ${MAX_COMMENT_LEN})` }, 400);
+
+  const rate = await env.DB.prepare(
+    `SELECT COUNT(*) AS n FROM comments WHERE user_id = ? AND created_at > datetime('now', '-1 hour')`
+  )
+    .bind(session.user_id)
+    .first<{ n: number }>();
+  if ((rate?.n ?? 0) >= COMMENTS_PER_HOUR) return json({ error: "Too many comments, try later" }, 429);
+
+  if (!(await songIsApproved(env, id))) return json({ error: "Song not found" }, 404);
+
+  const created = await env.DB.prepare(
+    `INSERT INTO comments (song_id, user_id, body) VALUES (?, ?, ?) RETURNING id, created_at`
+  )
+    .bind(id, session.user_id, body)
+    .first<{ id: number; created_at: string }>();
+
+  return json(
+    {
+      id: created!.id,
+      user: { id: session.user_id, name: session.name, avatar_url: session.avatar_url },
+      body,
+      created_at: created!.created_at,
+    },
+    201
+  );
+}
+
+async function handleDeleteComment(request: Request, env: Env, id: number): Promise<Response> {
+  const session = await getSession(request, env);
+  const adminSecret = request.headers.get("X-Admin-Secret");
+  const isAdmin = adminSecret && adminSecret === env.ADMIN_SECRET;
+
+  const row = await env.DB.prepare(
+    `SELECT user_id FROM comments WHERE id = ? AND deleted_at IS NULL`
+  )
+    .bind(id)
+    .first<{ user_id: number }>();
+  if (!row) return json({ error: "Comment not found" }, 404);
+
+  if (!isAdmin && (!session || session.user_id !== row.user_id)) {
+    return json({ error: "Forbidden" }, 403);
+  }
+
+  await env.DB.prepare(`UPDATE comments SET deleted_at = datetime('now') WHERE id = ?`).bind(id).run();
+  return json({ ok: true });
+}
+
+async function handleAdminComments(env: Env): Promise<Response> {
+  const { results } = await env.DB.prepare(
+    `SELECT c.id, c.body, c.created_at, c.song_id, s.title_cyr AS song_title, u.name AS user_name
+     FROM comments c
+     JOIN songs s ON s.id = c.song_id
+     JOIN users u ON u.id = c.user_id
+     WHERE c.deleted_at IS NULL
+     ORDER BY c.created_at DESC LIMIT 50`
+  ).all();
+  return json({ comments: results ?? [] });
+}
+
+// ---- Ratings + favorites ----------------------------------------------------
+
+async function handleRating(request: Request, env: Env, id: number): Promise<Response> {
+  const session = await getSession(request, env);
+  if (!session) return json({ error: "Sign in required" }, 401);
+
+  const payload = (await request.json().catch(() => ({}))) as { value?: unknown };
+  const value = Number(payload.value);
+  if (!Number.isInteger(value) || value < 1 || value > 5) return json({ error: "Rating must be 1–5" }, 400);
+
+  if (!(await songIsApproved(env, id))) return json({ error: "Song not found" }, 404);
+
+  await env.DB.prepare(
+    `INSERT INTO ratings (user_id, song_id, value) VALUES (?, ?, ?)
+     ON CONFLICT(user_id, song_id) DO UPDATE SET value = excluded.value`
+  )
+    .bind(session.user_id, id, value)
+    .run();
+
+  const agg = await env.DB.prepare(`SELECT AVG(value) AS avg, COUNT(*) AS n FROM ratings WHERE song_id = ?`)
+    .bind(id)
+    .first<{ avg: number | null; n: number }>();
+  return json({ avg_rating: agg?.avg ?? null, rating_count: agg?.n ?? 0, my_rating: value });
+}
+
+async function handleFavorite(request: Request, env: Env, id: number): Promise<Response> {
+  const session = await getSession(request, env);
+  if (!session) return json({ error: "Sign in required" }, 401);
+
+  const payload = (await request.json().catch(() => ({}))) as { on?: unknown };
+  const on = payload.on === true;
+
+  if (!(await songIsApproved(env, id))) return json({ error: "Song not found" }, 404);
+
+  if (on) {
+    await env.DB.prepare(`INSERT OR IGNORE INTO favorites (user_id, song_id) VALUES (?, ?)`)
+      .bind(session.user_id, id)
+      .run();
+  } else {
+    await env.DB.prepare(`DELETE FROM favorites WHERE user_id = ? AND song_id = ?`).bind(session.user_id, id).run();
+  }
+
+  const agg = await env.DB.prepare(`SELECT COUNT(*) AS n FROM favorites WHERE song_id = ?`)
+    .bind(id)
+    .first<{ n: number }>();
+  return json({ favorited: on, favorite_count: agg?.n ?? 0 });
+}
+
+async function handleMyFavorites(request: Request, env: Env): Promise<Response> {
+  const session = await getSession(request, env);
+  if (!session) return json({ error: "Sign in required" }, 401);
+  const { results } = await env.DB.prepare(
+    `SELECT s.id, s.title_cyr AS t, s.filename AS f
+     FROM favorites fv JOIN songs s ON s.id = fv.song_id
+     WHERE fv.user_id = ? ORDER BY fv.created_at DESC`
+  )
+    .bind(session.user_id)
+    .all();
+  return json({ favorites: results ?? [] }, 200, { "Cache-Control": "no-store" });
+}
+
+// ---- Profiles + leaderboard -------------------------------------------------
+
+async function handleUser(request: Request, env: Env, id: number): Promise<Response> {
+  const [userRes, upCountRes, cmtCountRes, uploadsRes] = await env.DB.batch([
+    env.DB.prepare(`SELECT id, name, avatar_url, created_at FROM users WHERE id = ?`).bind(id),
+    env.DB.prepare(`SELECT COUNT(*) AS n FROM songs WHERE uploader_id = ? AND status = 'approved'`).bind(id),
+    env.DB.prepare(`SELECT COUNT(*) AS n FROM comments WHERE user_id = ? AND deleted_at IS NULL`).bind(id),
+    env.DB.prepare(
+      `SELECT id, title_cyr AS t, filename AS f FROM songs
+       WHERE uploader_id = ? AND status = 'approved' ORDER BY reviewed_at DESC`
+    ).bind(id),
+  ]);
+
+  const user = (userRes.results?.[0] ?? null) as
+    | { id: number; name: string; avatar_url: string | null; created_at: string }
+    | null;
+  if (!user) return json({ error: "User not found" }, 404);
+
+  const uploadCount = ((upCountRes.results?.[0] as { n?: number } | undefined)?.n) ?? 0;
+  const commentCount = ((cmtCountRes.results?.[0] as { n?: number } | undefined)?.n) ?? 0;
+
+  const out: Record<string, unknown> = {
+    user,
+    upload_count: uploadCount,
+    comment_count: commentCount,
+    badges: badgesFor(uploadCount, commentCount),
+    uploads: uploadsRes.results ?? [],
+  };
+
+  const session = await getSession(request, env);
+  if (session && session.user_id === id) {
+    const favs = await env.DB.prepare(
+      `SELECT s.id, s.title_cyr AS t, s.filename AS f
+       FROM favorites fv JOIN songs s ON s.id = fv.song_id
+       WHERE fv.user_id = ? ORDER BY fv.created_at DESC`
+    )
+      .bind(id)
+      .all();
+    out.favorites = favs.results ?? [];
+  }
+
+  return json(out, 200, { "Cache-Control": "public, max-age=60" });
+}
+
+async function handleLeaderboard(env: Env): Promise<Response> {
+  const { results } = await env.DB.prepare(
+    `SELECT u.id, u.name, u.avatar_url, COUNT(*) AS uploads
+     FROM songs s JOIN users u ON u.id = s.uploader_id
+     WHERE s.status = 'approved'
+     GROUP BY u.id ORDER BY uploads DESC, u.name LIMIT 20`
+  ).all<{ id: number; name: string; avatar_url: string | null; uploads: number }>();
+
+  const leaders = (results ?? []).map((r) => ({ ...r, badges: badgesFor(r.uploads, 0) }));
+  return json({ leaders }, 200, { "Cache-Control": "public, max-age=300" });
+}
+
+// ---- Admin (existing) -------------------------------------------------------
 
 async function handleAdminPending(env: Env): Promise<Response> {
   const { results } = await env.DB.prepare(
@@ -304,10 +737,35 @@ const routes: Route[] = [
   { method: "GET", pattern: /^\/api\/health$/, handler: async () => json({ ok: true }) },
   { method: "GET", pattern: /^\/api\/songs\.json$/, handler: async (_req, env) => handleSongsJson(env) },
   { method: "POST", pattern: /^\/api\/submit$/, handler: async (req, env) => handleSubmit(req, env) },
+
+  // Auth
+  { method: "GET", pattern: /^\/api\/auth\/login$/, handler: async (req, env) => handleAuthLogin(req, env) },
+  { method: "GET", pattern: /^\/api\/auth\/callback$/, handler: async (req, env) => handleAuthCallback(req, env) },
+  { method: "POST", pattern: /^\/api\/auth\/logout$/, handler: async (req, env) => handleLogout(req, env) },
+  { method: "GET", pattern: /^\/api\/me$/, handler: async (req, env) => handleMe(req, env) },
+  { method: "GET", pattern: /^\/api\/me\/favorites$/, handler: async (req, env) => handleMyFavorites(req, env) },
+
+  // Song page + comments
+  { method: "GET", pattern: /^\/api\/song\/(\d+)$/, handler: async (req, env, m) => handleSong(req, env, Number(m[1])) },
+  { method: "POST", pattern: /^\/api\/song\/(\d+)\/comments$/, handler: async (req, env, m) => handlePostComment(req, env, Number(m[1])) },
+  { method: "PUT", pattern: /^\/api\/song\/(\d+)\/rating$/, handler: async (req, env, m) => handleRating(req, env, Number(m[1])) },
+  { method: "PUT", pattern: /^\/api\/song\/(\d+)\/favorite$/, handler: async (req, env, m) => handleFavorite(req, env, Number(m[1])) },
+  { method: "DELETE", pattern: /^\/api\/comments\/(\d+)$/, handler: async (req, env, m) => handleDeleteComment(req, env, Number(m[1])) },
+
+  // Profiles + leaderboard
+  { method: "GET", pattern: /^\/api\/users\/(\d+)$/, handler: async (req, env, m) => handleUser(req, env, Number(m[1])) },
+  { method: "GET", pattern: /^\/api\/leaderboard$/, handler: async (_req, env) => handleLeaderboard(env) },
+
+  // Admin
   {
     method: "GET",
     pattern: /^\/api\/admin\/pending$/,
     handler: async (req, env) => requireAdmin(req, env) ?? handleAdminPending(env),
+  },
+  {
+    method: "GET",
+    pattern: /^\/api\/admin\/comments$/,
+    handler: async (req, env) => requireAdmin(req, env) ?? handleAdminComments(env),
   },
   {
     method: "GET",

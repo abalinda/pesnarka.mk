@@ -1,7 +1,18 @@
 name = "pesnimk-api"
 main = "src/index.ts"
 compatibility_date = "2024-09-23"
-workers_dev = true
+# Not a secret (an account identifier). Set so CI tokens that are account-scoped
+# don't need to call /memberships to resolve the account — required for the
+# API token used by the deploy/preview workflows.
+account_id = "126835613e543699959acb36256552dd"
+# Off: the site must only be reachable at pesnarka.mk so session cookies never
+# exist on a *.workers.dev origin. Local dev uses `npm run dev` on localhost.
+workers_dev = false
+# On: PR preview versions (`wrangler versions upload`) still get a *.workers.dev
+# preview URL even though production stays off workers.dev. Required because
+# preview_urls now defaults to match workers_dev. Takes effect account-side after
+# the first `wrangler deploy` carrying this setting.
+preview_urls = true
 
 # Serve the site + API from the apex domain (and www) via Worker custom domains.
 routes = [
@@ -26,8 +37,14 @@ database_id = "d5018ead-9b71-44fa-87af-6fdca538ad6a"
 [vars]
 PDF_PUBLIC_BASE = "https://pub-c96a8f56662940a6aafed1f183a33969.r2.dev/public/"
 ALLOWED_ORIGINS = "https://pesnarka.mk,http://localhost:8787,http://127.0.0.1:8787"
+# Google OAuth (public config). Replace with the real client id after creating a
+# Web-application OAuth client with redirect URIs:
+#   https://pesnarka.mk/api/auth/callback  AND  http://localhost:8787/api/auth/callback
+GOOGLE_CLIENT_ID = "280211152115-ggvermrkidu81hs34s78ed3kfu3ugc4q.apps.googleusercontent.com"
+OAUTH_REDIRECT_BASE = "https://pesnarka.mk"
 
 # Secrets must NOT go here — use:
 #   wrangler secret put TURNSTILE_SECRET_KEY
 #   wrangler secret put ADMIN_SECRET
-# Local dev: worker/.dev.vars (gitignored)
+#   wrangler secret put GOOGLE_CLIENT_SECRET
+# Local dev: worker/.dev.vars (gitignored; also override OAUTH_REDIRECT_BASE=http://localhost:8787)

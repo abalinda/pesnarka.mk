@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="mk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Корисник · Profile</title>
+<script src="auth.js"></script>
+<style>
+  :root{
+    --bg:#faf8f4; --card:#ffffff; --ink:#1d2433; --muted:#7a8395;
+    --line:#e7e3da; --accent:#c4332b; --accent2:#d8a008; --hover:#fbf3ef;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);line-height:1.5;
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;}
+  header{position:relative;padding:24px 20px 16px;text-align:center;
+    border-bottom:3px solid var(--accent);background:linear-gradient(#fff,#fdfbf7);}
+  header h1{margin:0;font-size:22px;font-weight:700;}
+  header h1 a{color:var(--ink);text-decoration:none;}
+  header h1 a:hover{color:var(--accent);}
+  .sub{color:var(--muted);font-size:13px;margin-top:3px;}
+  #authbox{position:absolute;top:14px;right:16px;font-size:13px;}
+  @media(max-width:520px){#authbox{position:static;display:block;margin-top:10px;}}
+  .wrap{max-width:760px;margin:0 auto;padding:22px 16px 60px;}
+  a{color:var(--accent);}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;
+    box-shadow:0 2px 10px rgba(0,0,0,.04);}
+
+  .phead{display:flex;align-items:center;gap:16px;padding:18px;flex-wrap:wrap;}
+  .avatar{flex:0 0 auto;width:72px;height:72px;border-radius:50%;object-fit:cover;
+    display:flex;align-items:center;justify-content:center;font-size:30px;font-weight:700;
+    color:#fff;background:linear-gradient(135deg,var(--accent),#a82a23);
+    border:2px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.08);}
+  .pinfo{flex:1;min-width:180px;}
+  .pname{margin:0;font-size:22px;font-weight:700;word-break:break-word;}
+  .since{color:var(--muted);font-size:13px;margin-top:2px;}
+
+  .badges{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;}
+  .badge{display:inline-flex;align-items:center;gap:5px;font-size:12.5px;font-weight:600;
+    background:#fff8e6;color:#8a6a00;border:1px solid #ecd79a;border-radius:999px;padding:4px 10px;}
+
+  .stats{display:flex;gap:12px;margin-top:14px;}
+  .stat{flex:1;text-align:center;padding:14px 10px;}
+  .statnum{font-size:26px;font-weight:700;line-height:1;font-variant-numeric:tabular-nums;}
+  .statlbl{color:var(--muted);font-size:12.5px;margin-top:5px;}
+
+  .sec{margin-top:28px;}
+  .sec h2{font-size:15px;font-weight:700;margin:0 0 10px;}
+  .list{list-style:none;margin:0;padding:0;}
+  a.row{display:flex;align-items:center;gap:12px;background:var(--card);
+    border:1px solid var(--line);border-radius:10px;padding:11px 14px;margin-bottom:8px;
+    text-decoration:none;color:var(--ink);
+    box-shadow:0 2px 10px rgba(0,0,0,.04);transition:background .12s,border-color .12s;}
+  a.row:hover{background:var(--hover);border-color:#e0cfc0;}
+  .rtitle{flex:1;min-width:0;font-size:16px;font-weight:600;}
+  .chev{flex:0 0 auto;color:var(--accent);font-weight:700;}
+  .empty{color:var(--muted);font-size:14px;padding:6px 2px;}
+
+  .msg{padding:40px 16px;text-align:center;}
+  .msg p{font-size:16px;color:var(--ink);margin:0 0 14px;}
+  footer{text-align:center;color:var(--muted);font-size:11.5px;padding:30px 10px 0;}
+  footer a{color:var(--muted);}
+</style>
+</head>
+<body>
+<header>
+  <h1><a href="index.html">Македонски народни песни</a></h1>
+  <div class="sub">Macedonian folk songs with sheet music</div>
+  <span id="authbox"></span>
+</header>
+
+<div class="wrap">
+  <div id="view"></div>
+  <footer><a href="index.html">← Пребарување / Search</a> · <a href="leaderboard.html">Топ приложници / Leaderboard</a></footer>
+</div>
+
+<script>
+const BADGES = {
+  first_upload: "🎵 Прва песна",
+  contributor:  "📚 Соработник",
+  archivist:    "🏛 Архивар",
+  commenter:    "💬 Коментатор"
+};
+
+function esc(t){return String(t).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));}
+
+function avatarHTML(url, name){
+  if(url) return `<img class="avatar" src="${esc(url)}" alt="" referrerpolicy="no-referrer">`;
+  const letter = (String(name||"").trim().charAt(0) || "?").toUpperCase();
+  return `<div class="avatar">${esc(letter)}</div>`;
+}
+
+function badgesHTML(arr){
+  if(!Array.isArray(arr) || !arr.length) return "";
+  return `<div class="badges">` +
+    arr.map(b => `<span class="badge">${esc(BADGES[b] || b)}</span>`).join("") +
+    `</div>`;
+}
+
+function rowsHTML(arr, emptyMsg){
+  if(!Array.isArray(arr) || !arr.length) return `<div class="empty">${emptyMsg}</div>`;
+  return `<ul class="list">` + arr.map(s =>
+    `<li><a class="row" href="song.html?id=${encodeURIComponent(s.id)}">` +
+    `<span class="rtitle">${esc(s.t)}</span><span class="chev" aria-hidden="true">→</span>` +
+    `</a></li>`
+  ).join("") + `</ul>`;
+}
+
+function showMessage(text){
+  document.getElementById("view").innerHTML =
+    `<div class="card msg"><p>${text}</p><a href="index.html">← Назад / Back to search</a></div>`;
+}
+
+function render(data){
+  const u = data.user || {};
+  document.title = (u.name ? u.name + " · " : "") + "Корисник / Profile";
+  const since = u.created_at ? String(u.created_at).split(" ")[0] : "";
+
+  let html = `<div class="card phead">
+    ${avatarHTML(u.avatar_url, u.name)}
+    <div class="pinfo">
+      <h1 class="pname">${esc(u.name || "—")}</h1>
+      ${since ? `<div class="since">Член од / Member since ${esc(since)}</div>` : ""}
+      ${badgesHTML(data.badges)}
+    </div>
+  </div>
+  <div class="card stats">
+    <div class="stat"><div class="statnum">${Number(data.upload_count)||0}</div><div class="statlbl">Прикачени / Uploads</div></div>
+    <div class="stat"><div class="statnum">${Number(data.comment_count)||0}</div><div class="statlbl">Коментари / Comments</div></div>
+  </div>
+  <div class="sec">
+    <h2>Прикачени песни / Uploaded songs</h2>
+    ${rowsHTML(data.uploads, "Сè уште нема прикачени песни / No uploads yet")}
+  </div>`;
+
+  if(Array.isArray(data.favorites)){
+    html += `<div class="sec">
+      <h2>Омилени / Favorites</h2>
+      ${rowsHTML(data.favorites, "Сè уште нема омилени / No favorites yet")}
+    </div>`;
+  }
+
+  document.getElementById("view").innerHTML = html;
+}
+
+async function load(){
+  const id = new URLSearchParams(location.search).get("id");
+  if(!/^\d+$/.test(id || "") || Number(id) < 1){
+    return showMessage("Корисникот не е најден / User not found");
+  }
+  try{
+    const r = await fetch("/api/users/" + id);
+    if(r.status === 404) return showMessage("Корисникот не е најден / User not found");
+    if(!r.ok) return showMessage("Грешка при вчитување / Failed to load");
+    render(await r.json());
+  }catch(e){
+    showMessage("Грешка при вчитување / Failed to load");
+  }
+}
+
+load();
+</script>
+</body>
+</html>
